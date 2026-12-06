@@ -3,6 +3,7 @@ import {database,read,save} from './db.js'
 import {icons} from './icons.js'
 import * as Sync from './sync.js'
 import * as QR from './qr.js'
+import {videoCredit} from './credits.js'
 
 const $=s=>document.querySelector(s)
 const root=$('#app'), modal=$('#modal')
@@ -144,7 +145,7 @@ function previewRow(i,n){
 async function movement(e,i){
   dialog(e.name,`<p>${meta(e)}</p>${e.video?'<video playsinline muted loop controls></video>':hint('Sem demonstração') }
     ${e.video?actions(button('0,5×',()=>{$('video').playbackRate=.5}),button('1×',()=>{$('video').playbackRate=1}),button('Tela cheia',()=>$('video').requestFullscreen(),'btn','expand')):''}
-    ${i?hint(target(i)+' · '+i.rest+' s de descanso'+lastWeight(e.id)):''}<p class="tip">${h(e.tip)}</p>`,true)
+    ${i?hint(target(i)+' · '+i.rest+' s de descanso'+lastWeight(e.id)):''}<p class="tip">${h(e.tip)}</p>${videoCredit(e.id)}`,true)
   if(!e.video)return
   const el=$('video')
   el.onerror=()=>toast('Não foi possível reproduzir este vídeo. Confira o download.')
@@ -484,7 +485,7 @@ function settings(){
   ${option('upload','Importar',received(),chooseFile)}
   ${option('database','Backup completo',s.backup?'Última exportação em '+date(s.backup):'Inclui vídeos próprios e rascunho.',()=>exportFile('backup'))}</div>
   ${hint('Limpar os dados do navegador pode apagar todos os registros. Guarde o backup em um local privado. Os arquivos exportados não são criptografados.')}
-  <details><summary>Créditos e versão</summary><p>Ritmo 1.3 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
+  <details><summary>Créditos e versão</summary><p>Ritmo 1.4 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), DVIDS, CDC e animações do Ritmo. Créditos dos novos vídeos junto às demonstrações. Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
 }
 
 function exportsMenu(){
@@ -573,7 +574,7 @@ async function restore(file){
 }
 function offlineInfo(){
   dialog('Instalação e uso offline',`<h3 class="status">${status()}</h3>`+
-    hint('Na primeira abertura, mantenha a conexão até a confirmação do download dos 57 vídeos. No Chrome para Android, abra o menu ⋮ e escolha Adicionar à tela inicial ou Instalar app.')+
+    hint('Na primeira abertura, mantenha a conexão até a confirmação do download dos vídeos do catálogo. No Chrome para Android, abra o menu ⋮ e escolha Adicionar à tela inicial ou Instalar app.')+
     hint('Atualizações são aplicadas ao fechar todas as janelas do app e reabrir. O histórico é separado por endereço e navegador.')+
     actions(button('Verificar arquivos',()=>{close();setupOffline(true)},'btn','refresh-cw'),
     installEvent?button('Instalar',async()=>{await installEvent.prompt();installEvent=null;close()},'primary','download'):''))

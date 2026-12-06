@@ -804,7 +804,7 @@ export const catalog = [
       "Máquinas"
     ],
     "tip": "Alinhe o joelho ao eixo e estenda as pernas sem impulso.",
-    "video": false,
+    "video": true,
     "timed": false
   },
   {
@@ -815,7 +815,7 @@ export const catalog = [
       "Máquinas"
     ],
     "tip": "Afaste as coxas contra os apoios sem balançar o tronco.",
-    "video": false,
+    "video": true,
     "timed": false
   },
   {
@@ -826,7 +826,7 @@ export const catalog = [
       "Máquinas"
     ],
     "tip": "De bruços, flexione os joelhos sem levantar o quadril.",
-    "video": false,
+    "video": true,
     "timed": false
   },
   {
@@ -835,7 +835,7 @@ export const catalog = [
     "group": "Quadríceps",
     "gear": [],
     "tip": "Flexione quadris e joelhos mantendo os pés apoiados.",
-    "video": false,
+    "video": true,
     "timed": false
   },
   {
@@ -844,7 +844,7 @@ export const catalog = [
     "group": "Peito",
     "gear": [],
     "tip": "Mantenha o corpo alinhado ao dobrar e estender os braços.",
-    "video": false,
+    "video": true,
     "timed": false
   },
   {
@@ -853,7 +853,7 @@ export const catalog = [
     "group": "Glúteos",
     "gear": [],
     "tip": "Com os joelhos dobrados, eleve o quadril e retorne.",
-    "video": false,
+    "video": true,
     "timed": false
   },
   {
@@ -862,7 +862,7 @@ export const catalog = [
     "group": "Abdômen",
     "gear": [],
     "tip": "Apoie os antebraços e mantenha o tronco alinhado.",
-    "video": false,
+    "video": true,
     "timed": true
   }
 ]

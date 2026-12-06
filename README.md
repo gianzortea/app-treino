@@ -31,7 +31,7 @@ Se o token vencer, use **Atualizar token** no PC e **Ler novo QR do PC** no celu
 
 O app consulta o GitHub ao abrir, ao voltar à tela, ao reconectar e a cada dois minutos enquanto visível. Alterações locais aguardam cerca de quatro segundos. Durante o treino, a edição ou uma janela aberta, a verificação aguarda uma tela livre. Se fechar antes do envio, o app retoma na próxima abertura. Toque no indicador para verificar agora, renovar o acesso ou desconectar.
 
-O arquivo criptografado leva fichas, sequência, preferências, cadastro de exercícios e sessões finalizadas. Registros com IDs diferentes são reunidos. Exclusões de fichas são propagadas entre aparelhos conectados. Quando duas alterações disputam o mesmo item, use **Revisar versões**. Rascunho, nomes dos perfis, treino aberto, chave OpenRouter e vídeos pessoais ficam locais. Os 57 vídeos do catálogo são baixados com o aplicativo.
+O arquivo criptografado leva fichas, sequência, preferências, cadastro de exercícios e sessões finalizadas. Registros com IDs diferentes são reunidos. Exclusões de fichas são propagadas entre aparelhos conectados. Quando duas alterações disputam o mesmo item, use **Revisar versões**. Rascunho, nomes dos perfis, treino aberto, chave OpenRouter e vídeos pessoais ficam locais. Os 64 vídeos do catálogo são baixados com o aplicativo.
 
 Somente o repositório privado de dados recebe o arquivo, protegido com AES-GCM e senha derivada por PBKDF2. O GitHub mantém o histórico de versões. A senha não pode ser recuperada pelo GitHub. A chave e o acesso ficam no navegador para permitir sincronização automática. Use aparelhos e apps de confiança, pois sites na mesma origem compartilham permissões de armazenamento. O token e a chave de sincronização não entram no backup. O limite do arquivo remoto compactado e criptografado é de 950 KB. Em caso de erro, os dados locais continuam disponíveis.
 
@@ -67,6 +67,21 @@ O serviço aceita chamadas apenas do endereço local. Escolha um modelo que ofer
 - O service worker verifica SHA-256 no download. Arquivos do app e dados pessoais ficam em bases IndexedDB separadas. Não depende do CacheStorage.
 
 ## Créditos
+
+As sete demonstrações incorporadas na versão 1.4 mantêm os identificadores originais. Os créditos também aparecem no player offline.
+
+| Exercício | Fonte |
+|---|---|
+| Cadeira extensora | [Centers for Disease Control and Prevention, via Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Muscle_Strengthening_at_the_Gym_-_Leg_Extension.webm) |
+| Cadeira abdutora e mesa flexora | Animações 3D originais criadas para o Ritmo |
+| Agachamento sem carga | [Capt. Matthew Holfinger, DVIDS](https://www.dvidshub.net/video/548443/body-weight-squat) |
+| Flexão de braços | [Cpl. David Delgadillo, DVIDS](https://www.dvidshub.net/video/590723/follow-me-fitness-normal-base-push-up) |
+| Ponte no solo | [Petty Officer 2nd Class Robert Price, DVIDS](https://www.dvidshub.net/video/757660/one-minute-glute-bridge-challenge) |
+| Prancha | [Staff Sgt. Randall Moose, DVIDS](https://www.dvidshub.net/video/825280/forearm-plank) |
+
+As cinco gravações são obras federais em domínio público nos EUA. Os trechos foram selecionados, reenquadrados ou ajustados em brilho ou velocidade e convertidos para MP4 sem áudio. O material do CDC foi disponibilizado gratuitamente pela agência. O uso e os links não implicam endosso do CDC, ATSDR, HHS ou governo dos EUA ao Ritmo. Consulte as condições de uso do [CDC](https://www.cdc.gov/other/agencymaterials.html) e do [DVIDS](https://www.dvidshub.net/about/copyright).
+
+The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.
 
 O app inclui cópias locais de [qrcode-generator 2.0.4](https://www.npmjs.com/package/qrcode-generator/v/2.0.4) e [jsQR 1.4.0](https://www.npmjs.com/package/jsqr/v/1.4.0). As licenças ficam em `docs/vendor`.
 

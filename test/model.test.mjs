@@ -2,12 +2,29 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as m from '../docs/model.js'
 import {catalog} from '../docs/catalog.js'
+import {assets} from '../docs/assets.js'
+import {videoCredit} from '../docs/credits.js'
 
 const backup=s=>({app:'ritmo',version:1,type:'backup',data:s})
 test('Fichas e catálogo têm referências válidas',()=>{
-  assert.equal(catalog.filter(e=>e.video).length,57)
+  assert.equal(catalog.length,64)
+  for(const e of catalog){
+    assert(e.video&&assets['thumb/'+e.id+'.webp']&&assets['video/'+e.id+'.mp4'])
+  }
   assert.equal(new Set(catalog.map(e=>e.id)).size,catalog.length)
   m.validate(backup(m.initial()))
+})
+test('As sete demonstrações usam os IDs das fichas e sessões antigas',()=>{
+  const s=m.initial(),ids=['leg-extension','abductor','lying-curl','squat','push-up','bridge','plank']
+  s.plans[0].items=ids.map(id=>m.item(id))
+  m.start(s,s.plans[0],false)
+  m.finish(s)
+  const before=JSON.stringify(s)
+  for(const i of s.history[0].items){
+    assert(m.ex(s,i.id).video)
+    assert(videoCredit(i.id))
+  }
+  assert.equal(JSON.stringify(s),before)
 })
 test('Concluir não inventa valores. Parcial avança e avulso não avança',()=>{
   const s=m.initial()

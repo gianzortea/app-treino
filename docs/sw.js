@@ -1,4 +1,4 @@
-// Ritmo 1.3. The worker only handles bundled assets, never authenticated API requests.
+// Ritmo 1.4. The worker only handles bundled assets, never authenticated API requests.
 import {database,read,write} from './db.js'
 import {assets} from './assets.js'
 
