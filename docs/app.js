@@ -1,0 +1,646 @@
+import * as M from './model.js'
+import {database,read,save} from './db.js'
+import {icons} from './icons.js'
+
+const $=s=>document.querySelector(s)
+const root=$('#app'), modal=$('#modal')
+const h=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+const icon=(n,cls='')=>`<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${icons[n]}</svg>`
+const handlers=new Map()
+let serial=0,db,s,page='Hoje',toastTime,installEvent,offline='Preparando offline',ready=false,worker,mediaURL,busy=false
+const bind=fn=>{handlers.set(String(++serial),fn);return `data-f="${serial}"`}
+const button=(label,fn,cls='btn',ico='',attr='')=>`<button type="button" class="${cls}" ${bind(fn)} ${attr}>${ico?icon(ico):''}${label}</button>`
+const small=(ico,name,fn,cls='')=>button('',fn,'square '+cls,ico,`aria-label="${h(name)}" title="${h(name)}"`)
+const title=t=>`<h2>${h(t)}</h2>`
+const line=(label,b)=>`<div class="between">${title(label)}${b}</div>`
+const hint=t=>`<p class="hint">${h(t)}</p>`
+const actions=(...buttons)=>`<div class="actions">${buttons.join('')}</div>`
+const letter=n=>n<26?String.fromCharCode(65+n):String(n+1)
+const date=(ts,options={day:'numeric',month:'short',year:'numeric'})=>new Date(ts).toLocaleDateString('pt-BR',options)
+const fullDate=()=>date(Date.now(),{weekday:'long',day:'numeric',month:'long'})
+const name=()=>s.names[s.role==='admin'?1:0]
+const exercise=i=>M.ex(s,i.id)
+const gear=e=>e.gear.join(' + ')||'Peso corporal'
+const meta=e=>h(e.group+' · '+gear(e))
+const number=n=>n.toLocaleString('pt-BR')
+const range=i=>i.min+(i.max!==i.min?'–'+i.max:'')+(i.unit==='s'?' s':' reps')
+const target=i=>`${i.sets} × ${range(i)}`
+const empty=(ico,t,txt,btn='')=>`<div class="panel empty">${icon(ico)}${title(t)}${hint(txt)}${btn}</div>`
+const saveState=async(blobs,reset)=>{
+  try{await save(db,s,blobs,reset)}
+  catch(e){s=await read(db,'data','state')||M.initial(); close();go('Hoje');throw Error('Não foi possível salvar. '+e.message)}
+}
+function toast(t){
+  const el=$('#toast')
+  if(modal.open)modal.append(el)
+  el.textContent=t;el.classList.add('show')
+  clearTimeout(toastTime);toastTime=setTimeout(()=>el.classList.remove('show'),4500)
+}
+function clean(){
+  const used=new Set(Array.from(document.querySelectorAll('[data-f]'),e=>e.dataset.f))
+  for(const id of handlers.keys())if(!used.has(id))handlers.delete(id)
+}
+async function run(fn,event){
+  if(busy)return
+  busy=true
+  try{await fn(event)}catch(e){toast(e.message||'Não foi possível concluir.')}
+  finally{busy=false;clean()}
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-f]')
+  if(b)run(handlers.get(b.dataset.f),e)
+})
+document.addEventListener('change',e=>{
+  if(e.target.dataset.f)run(handlers.get(e.target.dataset.f),e)
+})
+function clearModal(){
+  document.body.append($('#toast'))
+  if(mediaURL){URL.revokeObjectURL(mediaURL);mediaURL=null}
+  modal.innerHTML=''
+}
+function close(){modal.close();clearModal()}
+modal.addEventListener('cancel',e=>{e.preventDefault();close()})
+modal.addEventListener('click',e=>{if(e.target===modal)close()})
+function dialog(t,body,wide=false){
+  clearModal()
+  modal.className=wide?'wide':''
+  modal.innerHTML=`<article><header class="between"><h2 id="dialog-title">${h(t)}</h2>${small('x','Fechar',close)}</header>${body}</article>`
+  modal.showModal();modal.scrollTop=0
+}
+function confirmAction(t,txt,label,fn){
+  dialog(t,hint(txt)+actions(button('Cancelar',close),button(label,async()=>{close();await fn()},'primary')))
+}
+function go(p){close();page=p;render();window.scrollTo(0,0)}
+history.pushState(null,'','#app')
+window.onpopstate=()=>{
+  if(modal.open)close()
+  else if(page==='Editor'||page==='Preferências')go('Fichas')
+  else if(page!=='Hoje')go('Hoje')
+  else return
+  history.pushState(null,'','#app')
+}
+const logo=`<span class="logo"><svg viewBox="10 19 62 42" aria-hidden="true"><path d="M15 56L30 24H41L26 56Z M33 56L48 24H60L45 56Z M51 56L58 41H68L61 56Z"/></svg>ritmo</span>`
+const sections={'Hoje':'house','Fichas':'layers','Exercícios':'dumbbell','Histórico':'chart-no-axes-column','Ajustes':'settings'}
+function render(){
+  const views={Hoje:today,Fichas:plans,Exercícios:library,Histórico:historyView,Ajustes:settings,Editor:editor,Preferências:preferences,Treino:session}
+  const selected=page==='Treino'?'Hoje':page in sections?page:'Fichas'
+  const nav=Object.entries(sections).map(([k,i])=>button(k,()=>go(k),'nav '+(selected===k?'current':''),i,selected===k?'aria-current="page"':'')).join('')
+  const profile=button(`<span class="avatar">${icon(s.role==='admin'?'shield-check':'user-round')}</span><span class="ptxt"><b>${h(name())}</b><small>${s.role==='admin'?'Administrador':'Pessoal'}</small></span>${icon('chevron-down')}`,profiles,'profile','','aria-label="Trocar perfil"')
+  root.innerHTML=`<aside>${logo}<nav>${nav}</nav>${profile}</aside><main><div class="mobilebar">${logo}${profile}</div>${views[page]()}</main>`
+  if(page==='Exercícios')attachFilter()
+  tick();clean()
+}
+const status=()=>icon(ready?'circle-check':'cloud-download')+offline
+function head(t,sub='',b=''){
+  return `<header class="heading"><div><h1>${h(t)}</h1>${sub?`<p>${h(sub)}</p>`:''}</div>${b}</header>`
+}
+const stats=p=>`<span class="stats"><span>${icon('clock-3')}${M.estimate(p)} min</span><span>${icon('dumbbell')}${p.items.length} exercícios</span></span>`
+const addPlan=()=>button('Nova ficha',methods,'primary','plus')
+function today(){
+  const a=s.active,p=a||s.plans.find(p=>p.id===s.next)
+  const heading=head('Hoje',fullDate(),button(status(),offlineInfo,'status'))
+  if(!p)return heading+empty('layers','Vamos montar seu treino?','Crie uma ficha ou receba sugestões pelas suas preferências.',addPlan())
+  const k=s.plans.findIndex(q=>q.id===(a?a.source:p.id))
+  const order=k<0?s.plans:[...s.plans.slice(k+1),...s.plans.slice(0,k)]
+  return heading+`<div class="dashboard"><section>
+  <div class="hero"><div class="eyebrow"><span>${a?.extra?'Avulso':k<0?'Treino':'Treino '+letter(k)}</span>${p.example?'Exemplo':a?'Em andamento':''}</div>
+  <h2>${h(p.title)}</h2>${stats(p)}
+  ${button(a?'Continuar treino':'Iniciar treino',()=>a?go('Treino'):begin(p,false),'primary start','play')}</div>
+  ${line('Exercícios de hoje',a?button('Continuar',()=>go('Treino'),'link','arrow-right'):button('Editar ficha',()=>edit(p),'link','pencil'))}
+  <div class="panel rows">${p.items.map((i,n)=>previewRow(i,n)).join('')}</div>
+  </section><section class="rail">${week()}
+  <div class="panel pad"><h2>Na sequência</h2>${order.slice(0,3).map(q=>button(`<span class="letter">${letter(s.plans.indexOf(q))}</span><span class="grow"><b>${h(q.title)}</b><small>${q.items.length} exercícios · ${M.estimate(q)} min</small></span>${icon('chevron-right')}`,()=>planInfo(q),'next')).join('')||hint('A mesma ficha se repete.')}
+  ${button('Ver todas as fichas '+icon('arrow-right'),()=>go('Fichas'),'link all')}</div>
+  </section></div>`
+}
+function week(){
+  const monday=new Date()
+  monday.setHours(0,0,0,0);monday.setDate(monday.getDate()-(monday.getDay()+6)%7)
+  const day=n=>new Date(monday.getFullYear(),monday.getMonth(),monday.getDate()+n)
+  const recent=s.history.filter(t=>t.end>=monday&&t.end<day(7)&&t.items.some(i=>i.done||i.logs.length))
+  return `<div class="panel pad week">${line('Sua semana',small('calendar-days','Ver histórico',()=>go('Histórico')))}
+    <div class="weekdays">${['S','T','Q','Q','S','S','D'].map((x,n)=>{
+    const d=day(n),done=recent.some(t=>date(t.end)===date(d))
+    return `<div class="${date(d)===date(Date.now())?'now':''}">${x}<span class="${done?'done':''}">${done?icon('check'):d.getDate()}</span></div>`
+  }).join('')}</div>
+  <div class="between"><span>Meta semanal</span><b>${recent.length} de ${s.prefs.days} treinos</b></div>
+  <progress value="${recent.length}" max="${s.prefs.days}"></progress></div>`
+}
+function thumb(e){
+  return e.video&&!e.id.startsWith('custom-')?`<img class="thumb" loading="lazy" src="./thumb/${e.id}.webp" alt="">`:`<span class="thumb placeholder">${icon('dumbbell')}</span>`
+}
+function previewRow(i,n){
+  const e=exercise(i)
+  return button(`<span class="rownum">${i.done?icon('check'):String(n+1).padStart(2,'0')}</span>${thumb(e)}<span class="grow"><b>${h(e.name)}</b><small class="desktop">${meta(e)}</small><small class="mobile">${target(i)} · ${i.rest} s</small></span><span class="rx">${target(i)}</span><span class="rounded">${icon(e.video?'play':'info')}</span>`,()=>movement(e,i),'preview')
+}
+async function movement(e,i){
+  dialog(e.name,`<p>${meta(e)}</p>${e.video?'<video playsinline muted loop controls></video>':hint('Sem demonstração') }
+    ${e.video?actions(button('0,5×',()=>{$('video').playbackRate=.5}),button('1×',()=>{$('video').playbackRate=1}),button('Tela cheia',()=>$('video').requestFullscreen(),'btn','expand')):''}
+    ${i?hint(target(i)+' · '+i.rest+' s de descanso'+lastWeight(e.id)):''}<p class="tip">${h(e.tip)}</p>`,true)
+  if(!e.video)return
+  const el=$('video')
+  el.onerror=()=>toast('Não foi possível reproduzir este vídeo. Confira o download.')
+  const blob=e.id.startsWith('custom-')?await read(db,'videos',e.id):await fetch('./video/'+e.id+'.mp4').then(r=>r.blob())
+  if(!$('video')||!el.isConnected)return
+  el.src=mediaURL=URL.createObjectURL(blob)
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches) el.play().catch(()=>{})
+}
+function lastWeight(id){
+  for(const t of s.history){
+    const l=t.items.filter(i=>i.id===id).flatMap(i=>i.logs).findLast(l=>l.kg!=null)
+    if(l)return ' · Última carga '+number(l.kg)+' kg'
+  }
+  return ''
+}
+
+async function begin(p,extra){
+  if(s.active)return confirmAction('Treino em andamento','Encerre o treino atual antes de iniciar outro.','Continuar treino',()=>go('Treino'))
+  M.start(s,p,extra);await saveState();go('Treino')
+}
+const timerBar=()=>`<div class="timer" hidden>${icon('timer')} Descanso <strong></strong>${small('x','Parar descanso',async()=>{s.active.timer=0;await saveState();tick()})}</div>`
+function tick(){
+  for(const b of document.querySelectorAll('.timer')){
+    b.hidden=!s.active?.timer
+    if(b.hidden)continue
+    const v=Math.max(0,Math.ceil((s.active.timer-Date.now())/1000))
+    b.querySelector('strong').textContent=v?Math.floor(v/60)+':'+String(v%60).padStart(2,'0'):'Concluído'
+  }
+}
+setInterval(tick,500)
+function session(){
+  const a=s.active,done=M.completed(a)
+  const adapt=button('Ajustar para hoje',adaptToday,'link','sliders-horizontal')
+  return `<div class="narrow">${button('Hoje',()=>go('Hoje'),'link','arrow-left')}
+  ${head(a.title,done+' de '+a.items.length+' exercícios concluídos',button('Encerrar',endWorkout,'btn'))}
+  <progress value="${done}" max="${a.items.length}"></progress>${adapt}${timerBar()}
+  ${a.items.map((i,n)=>{
+    const e=exercise(i)
+    return `<div class="panel workrow ${i.done?'finished':''}"><div class="row">${thumb(e)}<div class="grow"><b>${h(e.name)}</b><small>${target(i)} · ${i.rest} s${lastWeight(i.id)}</small></div>
+    ${button(i.logs.length?i.logs.length+' séries':'Detalhes',()=>details(i),'link')}</div>
+    <div class="row tools">${button(e.video?'Ver movimento':'Ver instrução',()=>movement(e,i),'plain',e.video?'circle-play':'info')}
+    ${button('Trocar',()=>swap(i,n),'plain','arrow-left-right')}
+    ${button(i.done?'Desfazer':'Concluir',async()=>{i.done=!i.done;await saveState();render()},i.done?'btn success':'primary',i.done?'undo-2':'check')}</div></div>`
+  }).join('')}
+  ${actions(button('Continuar depois',()=>go('Hoje')),button('Finalizar treino',endWorkout,'primary','check'))}</div>`
+}
+function adaptToday(){
+  const a=s.active
+  const pick=()=>a.items.filter((_,n)=>$('#use'+n).checked)
+  const time=()=>{$('#estimate').textContent=pick().length?M.estimate({items:pick()})+' min estimados':'Selecione ao menos um exercício'}
+  dialog('Ajustar para hoje',hint('Desmarque o que não cabe no tempo ou no equipamento disponível. Esses exercícios saem apenas da sessão de hoje. Registros já feitos são mantidos.')+
+    a.items.map((i,n)=>`<label class="row"><input type="checkbox" id="use${n}" checked ${i.done||i.logs.length?'disabled':''} ${bind(time)}> ${h(exercise(i).name)}</label>`).join('')+
+    '<strong id="estimate"></strong>'+actions(button('Aplicar só hoje',async()=>{
+      const selected=pick()
+      if(!selected.length)return
+      a.items=selected;close();await redraw()
+    },'primary')))
+  time()
+}
+function endWorkout(){
+  const a=s.active,done=M.completed(a),partial=done<a.items.length
+  dialog('Encerrar o treino?',hint(done+' de '+a.items.length+' exercícios concluídos. '+(a.extra?'Este treino avulso não altera a sequência.':'Finalizar avança para a próxima ficha.'))+
+  actions(button('Continuar depois',()=>go('Hoje')),button(partial?'Finalizar parcial':'Finalizar',async()=>{
+    M.finish(s);await saveState();go('Histórico');toast('Treino salvo.')
+  },'primary'))+button('Descartar treino',()=>confirmAction('Descartar treino?','Os registros desta sessão serão removidos. A ficha continua pendente.','Descartar',async()=>{s.active=null;await saveState();go('Hoje')}),'link danger'))
+}
+function select(id,label,values,current,fn){
+  const entries=values.map(x=>Array.isArray(x)?x:[x,x])
+  if(!entries.some(([v])=>v===current))entries.push([current,current])
+  return `<label>${h(label)}<select id="${id}" ${fn?bind(fn):''}>${entries.map(([v,l])=>`<option value="${h(v)}" ${current===v?'selected':''}>${h(l)}</option>`).join('')}</select></label>`
+}
+const seq=(n,start=1,step=1)=>Array.from({length:n},(_,k)=>start+k*step)
+const val=id=>$('#'+id).value
+const logtext=(l,i)=>number(l.value)+(i.unit==='s'?' s':' reps')+(l.kg===null?'':' · '+number(l.kg)+' kg')
+function details(i){
+  const prev=i.logs.at(-1)
+  const kg=prev?.kg
+  dialog(exercise(i).name,hint(target(i)+lastWeight(i.id))+timerBar()+
+    `<div class="fields">${select('count',i.unit==='s'?'Segundos':'Repetições',seq(i.unit==='s'?600:100),prev?.value||i.min)}
+      ${select('kg','Carga (kg)',[['','Sem carga'],...seq(501,0)],kg==null?'':Math.floor(kg))}
+      ${select('fraction','Fração (kg)',[0,.25,.5,.75].map(n=>[n,'+ '+number(n)]),kg==null?0:kg%1)}</div>`+
+    actions(button('Descanso · '+i.rest+' s',async()=>{s.active.timer=Date.now()+1000*i.rest;await saveState();tick()},'btn','timer'),
+      button('Registrar série',async()=>{
+        i.logs.push({kg:val('kg')===''&&!+val('fraction')?null:+val('kg')+ +val('fraction'),value:+val('count')})
+        if(i.rest)s.active.timer=Date.now()+1000*i.rest
+        await saveState();render();details(i)
+      },'primary','plus'))+
+    i.logs.map((l,n)=>`<div class="between strip">Série ${n+1}<b>${logtext(l,i)}</b>${small('trash-2','Apagar série',async()=>{i.logs.splice(n,1);await saveState();render();details(i)})}</div>`).join('')+
+    hint('Confirme os valores de cada série. Ao terminar, marque Concluir no exercício.'))
+  tick()
+}
+function swap(i,n){
+  if(i.done||i.logs.length)return toast('Desfaça a conclusão e remova as séries antes de trocar.')
+  const list=M.library(s).filter(e=>M.allowed(s.prefs,e)&&!s.active.items.some(k=>k.id===e.id)).sort((a,b)=>M.score(s,b)-M.score(s,a))
+  const same=list.filter(e=>e.group===exercise(i).group)
+  const pick=e=>{
+    const src=s.plans.find(p=>p.id===s.active.source)
+    n=i.slot??n
+    const permanent=src&&[i.id,i.original].includes(src.items[n]?.id)
+    const apply=async both=>{
+      if(both){src.items[n].id=e.id;src.example=false}
+      i.id=e.id;await saveState();close();render()
+    }
+    dialog('Trocar por '+e.name+'?',hint('Confira a meta antes de treinar. A carga anterior não é transferida.')+
+      setupItem(i,async v=>{
+        const both=val('scope')==='both'
+        Object.assign(i,v)
+        if(both)Object.assign(src.items[n],M.targets(i))
+        await apply(both)
+      },select('scope','Aplicar em',permanent?[['once','Só hoje'],['both','Alterar a ficha']]:[['once','Só hoje']],'once')))
+  }
+  dialog('Trocar exercício',hint('Alternativas do mesmo grupo muscular com o equipamento selecionado.')+
+    button('Ver outros grupos',()=>picker('Alternativas',list,pick),'link')+
+    (same.length?listRows(same,pick):hint('Nenhuma alternativa. Confira os equipamentos em Preferências.')))
+}
+function plans(){
+  return head('Fichas','Sua sequência de treinos',addPlan())+
+    actions(button('Preferências',()=>go('Preferências'),'btn','sliders-horizontal'),button('Importar',chooseFile,'btn','upload'),button('Exportar',exportsMenu,'btn','download'))+
+    (s.draft?`<div class="notice between">Rascunho salvo ${button('Continuar edição',()=>go('Editor'),'link','arrow-right')}</div>`:'')+
+    `<div class="planGrid">${s.plans.map((p,n)=>`<div class="panel pad"><div class="between"><span class="letter">${letter(n)}</span>
+      ${p.id===s.next?'<span class="tag">Próximo treino</span>':''}${small('ellipsis','Opções da ficha',()=>planOptions(p,n))}</div>
+      <h2>${h(p.title)}</h2>${stats(p)}${p.example?hint('Ficha de exemplo'):''}
+      ${actions(button('Ver ficha',()=>planInfo(p),'btn','eye'),button('Editar',()=>edit(p),'link','pencil'))}</div>`).join('')}</div>`+
+    (!s.plans.length?empty('layers','Nenhuma ficha','Monte a primeira ficha para começar.',addPlan()):'')
+}
+function planInfo(p){
+  dialog(p.title,stats(p)+actions(button('Editar',()=>edit(p),'btn','pencil'),button('Treino avulso',()=>begin(p,true)),button('Iniciar na sequência',()=>begin(p,false),'primary','play'))+
+    hint('Iniciar na sequência passa para a ficha seguinte a esta ao finalizar. Como avulso, a próxima ficha permanece igual.')+
+    p.items.map(previewRow).join(''),true)
+}
+const option=(ico,label,txt,fn)=>button(`<span class="grow"><b>${h(label)}</b><small>${h(txt)}</small></span>${icon('chevron-right')}`,fn,'option',ico)
+function planOptions(p,n){
+  const commit=async()=>{await saveState();close();render()}
+  const move=async delta=>{s.plans.splice(n,1);s.plans.splice(n+delta,0,p);await commit()}
+  dialog(p.title,
+    option('target','Definir como próxima','Aparecerá na tela Hoje.',async()=>{s.next=p.id;await commit()})+
+    option('copy','Duplicar','Editar uma cópia.',()=>draft([M.plan(p.title,M.clone(p.items))]))+
+    option('download','Exportar ficha','Somente esta ficha, sem registros.',()=>exportFile('ficha',[p]))+
+    actions(n?button('Subir',()=>move(-1),'btn','arrow-up'):'',n<s.plans.length-1?button('Descer',()=>move(1),'btn','arrow-down'):'',
+      button('Excluir ficha',()=>confirmAction('Excluir '+p.title+'?','As sessões já iniciadas e o histórico serão preservados.','Excluir',async()=>{
+        s.plans.splice(n,1)
+        if(s.next===p.id)s.next=(s.plans[n]||s.plans[0])?.id||null
+        await commit()
+      }),'link danger','trash-2')))
+}
+function methods(){
+  dialog('Como montar o treino?',
+    option('pencil','Montar manualmente','Escolha exercícios e metas.',()=>draft([M.plan()]))+
+    option('sliders-horizontal','Sugestão local','Personalize por seleção, mesmo offline.',()=>go('Preferências'))+
+    option('sparkles','Usar OpenRouter','Disponível no PC com o serviço local.',()=>aiDialog())+
+    option('history','Aproveitar um treino','Abra uma sessão e transforme em ficha.',()=>go('Histórico')))
+}
+async function draft(plans,mode='append',note=''){
+  const apply=async()=>{s.draft={plans,index:0,note,mode,base:JSON.stringify(s.plans)};await saveState();go('Editor')}
+  if(s.draft)return confirmAction('Substituir o rascunho?','Sua edição anterior ainda não foi aplicada.','Substituir',apply)
+  await apply()
+}
+const edit=p=>draft([M.clone(p)],'edit')
+const redraw=async()=>{await saveState();render()}
+function editor(){
+  const d=s.draft,p=d.plans[d.index]
+  const move=async(n,j)=>{p.items.splice(j,0,p.items.splice(n,1)[0]);await redraw()}
+  const add=()=>picker('Adicionar exercício',M.library(s),async e=>{
+    p.items.push(e.timed?M.item(e.id,2,20,30,60,'s'):M.item(e.id));await redraw();close()
+  })
+  return `<div class="narrow">${button('Fichas',()=>go('Fichas'),'link','arrow-left')}
+    ${head('Editar ficha','Rascunho salvo neste aparelho',small('trash-2','Descartar rascunho',()=>confirmAction('Descartar rascunho?','As fichas ativas não serão alteradas.','Descartar',async()=>{s.draft=null;await saveState();go('Fichas')})))}
+    ${d.note?`<p class="notice">${h(d.note)}</p>`:''}
+    ${d.plans.length>1?actions(...d.plans.map((q,n)=>button('Treino '+letter(n),async()=>{d.index=n;await redraw()},n===d.index?'primary':'btn'))):''}
+    <div class="panel pad">${line(p.title,small('pencil','Renomear ficha',()=>rename(p.title,async t=>{p.title=t;await redraw()})))}${stats(p)}
+    ${p.items.map((i,n)=>`<div class="editrow"><div class="row">${thumb(exercise(i))}<div class="grow"><b>${h(exercise(i).name)}</b><small>${target(i)} · ${i.rest} s de descanso</small></div></div>
+    <div class="row">${n?small('arrow-up','Subir',()=>move(n,n-1)):''}${n<p.items.length-1?small('arrow-down','Descer',()=>move(n,n+1)):''}
+    ${small('trash-2','Remover exercício',async()=>{p.items.splice(n,1);await redraw()})}
+    ${small('arrow-left-right','Trocar exercício',()=>picker('Trocar',M.library(s),async e=>{i.id=e.id;close();await redraw()}))}
+    ${button('Metas',()=>dialog(exercise(i).name,setupItem(i,async v=>{Object.assign(i,v);close();await redraw()})),'link','sliders-horizontal')}</div></div>`).join('')}
+    ${actions(button('Adicionar exercício',add,'btn','plus'))}</div>
+    ${actions(button('Voltar',()=>go('Fichas')),button(d.mode==='replace'?'Revisar sequência':'Salvar ficha',saveDraft,'primary','check'))}</div>`
+}
+function rename(current,apply){
+  dialog('Editar nome',`<label>Nome<input id="rename" maxlength="80" value="${h(current)}"></label>`+actions(button('Salvar',async()=>{
+    const v=val('rename').trim()
+    if(v){close();await apply(v)}else toast('Informe um nome.')
+  },'primary')))
+}
+function setupItem(i,apply,extra=''){
+  const ns=[...seq(60),...seq(36,75,15)]
+  return `<div class="fields">
+    ${select('sets','Séries',seq(12),i.sets)}
+    ${select('unit','Medida',[['reps','Repetições'],['s','Segundos']],i.unit)}
+    ${select('min','Mínimo',ns,i.min)}${select('max','Máximo',ns,i.max)}
+    ${select('rest','Descanso (s)',seq(41,0,15),i.rest)}${extra}</div>`+
+    actions(button('Aplicar',async()=>{
+      const v=M.item(i.id,+val('sets'),+val('min'),+val('max'),+val('rest'),val('unit'))
+      if(v.max<v.min)return toast('O máximo deve ser igual ou maior que o mínimo.')
+      await apply(v)
+    },'primary'))
+}
+const summarize=(p,state=s)=>`<strong>${h(p.title)}</strong><ul>${p.items.map(i=>`<li>${h(M.ex(state,i.id).name)} · ${target(i)} · ${i.rest} s</li>`).join('')}</ul>`
+async function saveDraft(){
+  const d=s.draft
+  if(d.plans.some(p=>!p.items.length))return toast('Adicione pelo menos um exercício a cada ficha.')
+  const commit=async()=>{
+    d.plans.forEach(p=>delete p.example)
+    const index=s.plans.findIndex(p=>p.id===d.plans[0].id)
+    if(d.mode==='replace'){s.plans=d.plans;s.next=s.plans[0].id}
+    else if(d.mode==='edit'&&index>=0)s.plans[index]=d.plans[0]
+    else {s.plans.push(...d.plans);s.next||=s.plans[0].id}
+    s.draft=null;await saveState();go('Fichas');toast('Ficha salva.')
+  }
+  if(d.mode==='replace')return dialog('Revisar sequência',hint('Ativar substitui todas as fichas. O histórico e o treino em andamento são preservados.')+
+    `<details><summary>Sequência atual</summary>${s.plans.map(p=>summarize(p)).join('')}</details><h3>Nova sequência</h3>${d.plans.map(p=>summarize(p)).join('')}`+
+    actions(button('Voltar',close),button('Ativar sequência',commit,'primary')),true)
+  if(d.mode==='edit'&&d.base!==JSON.stringify(s.plans))return confirmAction('Fichas alteradas','Salvar este rascunho pode substituir uma alteração mais recente.','Salvar mesmo assim',commit)
+  await commit()
+}
+
+const normalized=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+function listRows(list,pick){
+  return list.map(e=>button(`${thumb(e)}<span class="grow"><b>${h(e.name)}</b><small>${meta(e)}${e.video?'':' · Sem demonstração'}</small></span>${icon('chevron-right')}`,()=>pick(e),'preview result','',
+  `data-group="${h(e.group)}" data-words="${h(normalized([e.name,e.alias,e.group,gear(e)].join(' ')))}"`)).join('')
+}
+function searchable(list,pick){
+  return `<div class="filters"><label>Buscar<input type="search" placeholder="Nome ou equipamento"></label>${select('group','Grupo muscular',['Todos',...M.groups],'Todos')}</div>
+    <div class="panel rows">${listRows(list,pick)}<p class="noResults" hidden>Nenhum exercício encontrado.</p></div>`
+}
+function attachFilter(container=root){
+  const search=container.querySelector('[type=search]'),g=container.querySelector('#group')
+  const apply=()=>{
+    let n=0
+    for(const e of container.querySelectorAll('.result')){
+      e.hidden=!(g.value==='Todos'||e.dataset.group===g.value)||!normalized(search.value.trim()).split(/\s+/).every(w=>e.dataset.words.includes(w))
+      if(!e.hidden)n++
+    }
+    container.querySelector('.noResults').hidden=n>0
+  }
+  search.oninput=g.onchange=apply;apply()
+}
+function picker(t,list,pick){
+  dialog(t,searchable(list,pick),true);attachFilter(modal)
+}
+function library(){
+  const all=M.library(s)
+  return head('Exercícios',all.length+' exercícios · '+all.filter(e=>e.video).length+' com vídeo',button('Cadastrar',()=>custom(),'primary','plus'))+
+    searchable([...s.custom,...all.filter(e=>!e.id.startsWith('custom-'))],e=>e.id.startsWith('custom-')?dialog(e.name,actions(button('Ver exercício',()=>movement(e)),button('Vídeo e instruções',()=>custom(e),'btn','pencil'))):movement(e))
+}
+function custom(old){
+  dialog(old?'Atualizar demonstração':'Exercício próprio',`<label>Nome<input id="customName" maxlength="80" value="${h(old?.name)}" ${old?'disabled':''}></label>
+    ${old?hint(old.group+' · '+gear(old)):select('muscle','Grupo',M.groups,'Quadríceps')+select('equipment','Equipamento',['Peso corporal',...M.equipment],'Peso corporal')}
+    <label>Instrução opcional<input id="tip" maxlength="500" value="${h(old?.tip)}"></label>
+    <label>Vídeo opcional · MP4 ou WebM, até 20 MB<input type="file" id="videoFile" accept="video/mp4,video/webm"></label>`+
+    actions(button('Salvar exercício',async()=>{
+      const name=val('customName').trim(),file=$('#videoFile').files[0]
+      if(!name)return toast('Informe o nome do exercício.')
+      if(file&&(!['video/mp4','video/webm'].includes(file.type)||file.size>20e6||!file.size))return toast('Selecione MP4 ou WebM de até 20 MB.')
+      const e=old||{id:'custom-'+M.uid(),name,group:val('muscle'),gear:val('equipment')==='Peso corporal'?[]:[val('equipment')],video:false}
+      e.tip=val('tip').trim()
+      if(file){
+        const keys=await read(db,'videos',null,true)
+        let total=file.size
+        for(const k of keys)if(k!==e.id)total+=(await read(db,'videos',k)).size
+        if(total>80e6)return toast('Limite de 80 MB de vídeos próprios para manter o backup portátil.')
+        e.video=true
+      }
+      if(!old)s.custom.push(e)
+      await saveState(file?[[e.id,file]]:[]);go('Exercícios')
+    },'primary')))
+}
+function preferences(){
+  const p=s.prefs
+  const field=(k,label,values)=>select(k,label,values,p[k],async e=>{p[k]=typeof p[k]==='number'?+e.target.value:e.target.value;await saveState()})
+  const toggle=async(k,x)=>{
+    if(p[k].includes(x))p[k]=p[k].filter(v=>v!==x)
+    else {
+      p[k].push(x)
+      if(k==='likes'||k==='avoid'){const other=k==='likes'?'avoid':'likes';p[other]=p[other].filter(v=>v!==x)}
+    }
+    await redraw()
+  }
+  const chips=(k,vs)=>`<div class="chips">${vs.map(x=>button(h(x),()=>toggle(k,x),'chip '+(p[k].includes(x)?'on':''),'',`aria-pressed="${p[k].includes(x)}"`)).join('')}</div>`
+  const choose=(k,t)=>`<h3>${t}</h3><div class="chips">${p[k].map(x=>button(h(M.ex(s,x).name),()=>toggle(k,x),'chip on','x')).join('')}
+    ${button('Selecionar',()=>picker(t,M.library(s).filter(e=>!p[k].includes(e.id)),async e=>{close();await toggle(k,e.id)}),'chip','plus')}</div>`
+  return `<div class="narrow">${button('Fichas',()=>go('Fichas'),'link','arrow-left')}
+    ${head('Preferências','As respostas ficam salvas neste aparelho.')}
+    <div class="panel pad"><div class="fields">
+    ${field('goal','Objetivo',M.goals)}${field('level','Experiência',M.levels)}
+    ${field('days','Treinos por semana',seq(6))}${field('minutes','Minutos por treino',[20,30,40,45,60,75,90])}</div>
+    <h3>Equipamentos disponíveis</h3>
+    ${button(p.gear.length?'Limpar seleção':'Selecionar todos',async()=>{p.gear=p.gear.length?[]:[...M.equipment];await redraw()},'link')}
+    ${chips('gear',M.equipment)}${hint('Sem equipamento selecionado, serão sugeridos apenas exercícios com peso corporal.')}
+    <h3>Grupos prioritários</h3>${chips('priority',M.groups)}
+    ${choose('likes','Exercícios favoritos') + choose('avoid','Exercícios a evitar')}</div>
+    ${hint('As sugestões usam suas preferências e o histórico local. Revise o rascunho antes de ativar. Em caso de dor, interrompa o exercício e procure orientação profissional.')}
+    ${actions(button('Usar IA no PC',()=>aiDialog(),'btn','sparkles'),button('Gerar sugestão local',localSuggestion,'primary','layers'))}</div>`
+}
+async function localSuggestion(){
+  const {plans,gaps}=M.suggest(s)
+  if(!plans.length)return toast('Sem exercícios compatíveis. Revise equipamentos e exclusões.')
+  const note='Sugestão local · '+plans.length+' de '+s.prefs.days+' fichas. '+(gaps.length?'Sem opções compatíveis para '+gaps.join(', ')+'. ':'')+'Confira as metas e ajuste o rascunho.'
+  await draft(plans,'replace',note)
+}
+function historyView(){
+  const logs=s.history.flatMap(t=>t.items.filter(i=>i.logs.length).map(i=>i.id))
+  const ids=[...new Set(logs)]
+  return head('Histórico',s.history.length+' treinos registrados')+
+  `<div class="dashboard"><section>${s.history.length?`<div class="panel pad">${s.history.map(t=>option(M.completed(t)===t.items.length?'circle-check':'history',t.title,
+    date(t.end)+' · '+(M.completed(t)===t.items.length?'Completo':'Parcial')+' · '+M.completed(t)+' de '+t.items.length+(t.extra?' · Avulso':''),()=>sessionInfo(t))).join('')}</div>`:
+    empty('history','Seu histórico começa aqui','Finalize um treino para consultar os exercícios e as séries.',button('Ir para Hoje',()=>go('Hoje'),'primary'))}</section>
+    <section class="rail">${week()}<div class="panel pad">${title('Evolução')}
+    ${ids.length?ids.map(id=>option('activity',M.ex(s,id).name,lastWeight(id).slice(3),()=>evolution(id))).join(''):hint('Registre séries para comparar repetições e cargas entre treinos.')}</div></section></div>`
+}
+function evolution(id){
+  dialog(M.ex(s,id).name,s.history.flatMap(t=>t.items.filter(i=>i.id===id&&i.logs.length).map(i=>`<div class="strip"><b>${date(t.end)}</b><small>${i.logs.map(l=>logtext(l,i)).join(' / ')}</small></div>`)).join(''))
+}
+function sessionInfo(t){
+  dialog(t.title,hint(date(t.end)+' · '+M.completed(t)+' de '+t.items.length+' exercícios concluídos')+
+    t.items.map(i=>`<div class="strip"><b>${h(exercise(i).name)}</b>
+    ${i.id!==i.original?`<small>Substituiu ${h(M.ex(s,i.original).name)}</small>`:''}
+    <small>${i.done?'Concluído':'Pendente'} · Meta ${target(i)}</small>
+    <small>${i.logs.length?i.logs.map(l=>logtext(l,i)).join(' / '):'Sem séries registradas'}</small></div>`).join('')+
+    actions(button('Criar ficha deste treino',()=>draft([M.plan(t.title,t.items.map(M.targets))]),'primary','copy')))
+}
+function profiles(){
+  dialog('Perfis locais',hint('Ambos editam as mesmas fichas e veem o mesmo histórico pessoal. Os perfis não têm senha.')+
+    ['aluna','admin'].map((r,n)=>`<div class="row">${option(r===s.role?'circle-check':'user-round',s.names[n],n?'Administrador':'Pessoal',async()=>{s.role=r;await saveState();close();render()})}
+      ${small('pencil','Editar nome',()=>rename(s.names[n],async v=>{s.names[n]=v;await redraw();profiles()}))}</div>`).join(''))
+}
+const received=()=>s.received?'Registros importados até '+date(s.received)+'.':'Nenhum histórico importado.'
+function settings(){
+  return `<div class="narrow">${head('Ajustes','Ritmo · Dados locais')}
+  <div class="panel pad">${option('users-round','Perfis',name(),profiles)}
+  ${option('smartphone','Instalação e uso offline',offline,offlineInfo)}
+  ${option('sliders-horizontal','Preferências','Equipamentos, objetivos e exclusões.',()=>go('Preferências'))}
+  ${option('sparkles','OpenRouter','Sugestão com IA no computador.',()=>aiDialog())}</div>
+  <h2>Arquivos e backup</h2><div class="panel pad">
+  ${option('download','Exportar','Levar fichas ou registros a outro aparelho.',exportsMenu)}
+  ${option('upload','Importar',received(),chooseFile)}
+  ${option('database','Backup completo',s.backup?'Última exportação em '+date(s.backup):'Inclui vídeos próprios e rascunho.',()=>exportFile('backup'))}</div>
+  ${hint('Limpar os dados do navegador pode apagar todos os registros. Guarde o backup em um local privado. Os arquivos exportados não são criptografados.')}
+  <details><summary>Créditos e versão</summary><p>Ritmo 1.0 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), Manrope (OFL) e Lucide (ISC). As demonstrações são referências visuais.</p></details></div>`
+}
+
+function exportsMenu(){
+  dialog('Exportar arquivo',hint('O arquivo pode ser lido por quem o receber. Vídeos próprios vão apenas no backup completo.')+
+    option('layers','Todas as fichas','Sem histórico e preferências.',()=>exportFile('ficha'))+
+    option('chart-no-axes-column','Fichas e registros','Inclui preferências para usar no PC.',()=>exportFile('registros'))+
+    option('database','Backup completo','Para restaurar todos os dados em outro aparelho.',()=>exportFile('backup')))
+}
+const asDataURL=blob=>new Promise((resolve,reject)=>{
+  const reader=new FileReader()
+  reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error)
+  reader.readAsDataURL(blob)
+})
+async function exportFile(type,plans=s.plans){
+  const ids=new Set(plans.flatMap(p=>p.items.map(i=>i.id)))
+  const file={app:'ritmo',version:1,type}
+  if(type==='backup'){
+    file.data=M.clone(s);file.data.backup=Date.now();delete file.data.revision
+    file.videos={}
+    for(const e of s.custom.filter(e=>e.video))file.videos[e.id]=await asDataURL(await read(db,'videos',e.id))
+  }else{
+    file.data={plans,next:s.next,custom:s.custom.filter(e=>type==='registros'||ids.has(e.id)).map(e=>({...e,video:false})),history:[]}
+    if(type==='registros')Object.assign(file.data,{history:s.history,prefs:s.prefs})
+  }
+  M.validate(file)
+  const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}))
+  const a=document.createElement('a')
+  a.download='ritmo-'+type+'-'+new Date().toISOString().slice(0,10)+'.json';a.href=url;a.click()
+  setTimeout(()=>URL.revokeObjectURL(url),60000)
+  if(type==='backup'){s.backup=file.data.backup;await redraw()}
+  close();toast('Exportação iniciada. Confira a pasta Downloads.')
+}
+function chooseFile(){const input=$('#import-file');input.value='';input.click()}
+$('#import-file').onchange=e=>run(async()=>{
+  const f=e.target.files[0];if(!f)return
+  if(f.size>150e6)throw Error('Arquivo muito grande.')
+  let file
+  try{file=M.validate(JSON.parse(await f.text()))}catch{throw Error('O arquivo não é válido. Nenhum dado foi modificado.')}
+  importPreview(file)
+})
+function importPreview(file){
+  const r=file.data,isBackup=file.type==='backup'
+  const collision=r.custom.some(e=>{const local=M.ex(s,e.id);return local&&(local.name!==e.name||local.group!==e.group||JSON.stringify(local.gear)!==JSON.stringify(e.gear))})
+  if(collision&&!isBackup)throw Error('Há exercícios próprios diferentes com o mesmo ID. Confira o arquivo.')
+  const newLogs=r.history.filter(t=>t.id!==s.active?.id&&!s.history.some(q=>q.id===t.id)).length
+  const content=r.plans.map((p,n)=>{
+    const local=s.plans.find(q=>q.id===p.id),same=local&&M.signature(local)===M.signature(p)
+    const options=local?[['keep','Manter a local'],['use','Usar a recebida'],['both','Guardar ambas']]:[['use','Adicionar'],['keep','Ignorar']]
+    return `<div class="strip"><b>${h(p.title)}</b> · ${same?'Igual':local?'Alterada':'Nova'}
+      <details ${local&&!same?'open':''}><summary>Conferir exercícios e metas</summary>
+      ${local?'Local · '+summarize(local):''}Recebida · ${summarize(p,r)}</details>
+      ${isBackup||same?'':select('choice'+n,'Ao importar',options,local?'keep':'use')}</div>`
+  }).join('')
+  dialog(isBackup?'Restaurar backup':'Importar fichas',
+    hint(isBackup?`Substitui TODOS os dados locais, inclusive o treino em andamento. O backup contém ${r.plans.length} fichas e ${r.history.length} sessões.`:
+    `${newLogs} novos treinos no histórico. Sessões existentes e vídeos locais serão mantidos. Fichas novas entram no fim da sequência.`)+content+
+    (file.type==='registros'?select('prefs','Preferências',[['keep','Manter locais'],['use','Usar recebidas']],'keep'):'')+
+    (!isBackup&&r.plans.length?button('Substituir sequência inteira',()=>{
+      const prefs=$('#prefs')?.value==='use'
+      confirmAction('Usar toda a sequência recebida?', 'Substitui todas as fichas, a ordem e a próxima ficha pelas do arquivo. Ignora as escolhas individuais acima. Preserva o histórico e a sessão em andamento.', 'Substituir fichas', async()=>{
+        s=M.merge(s,file,[],prefs)
+        s.plans=r.plans
+        s.next=r.plans.some(p=>p.id===r.next)?r.next:r.plans[0].id
+        await saveState();go('Fichas')
+      })
+    },'link'):'')+
+    actions(button('Cancelar',close),button(isBackup?'Restaurar':'Importar',async()=>{
+      if(isBackup)return confirmAction('Substituir todos os dados?','Exporte um backup dos dados atuais se precisar guardá-los. A substituição é definitiva.','Substituir tudo',()=>restore(file))
+      s=M.merge(s,file,r.plans.map((_,i)=>$('#choice'+i)?.value||'keep'),$('#prefs')?.value==='use')
+      await saveState();go('Fichas');toast('Importação concluída.')
+    },'primary')),true)
+}
+async function restore(file){
+  let total=0
+  const blobs=[]
+  for(const e of file.data.custom.filter(e=>e.video)){
+    const [format,data,other]=file.videos[e.id].split(',')
+    if(!/^data:video\/(mp4|webm);base64$/.test(format)||!data||other)throw Error('Formato de vídeo inválido.')
+    const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(data):Uint8Array.from(atob(data),c=>c.charCodeAt(0))
+    total+=bytes.length
+    if(bytes.length>20e6||total>80e6)throw Error('Limite de vídeos excedido.')
+    blobs.push([e.id,new Blob([bytes],{type:format.slice(5,-7)})])
+  }
+  s={...file.data,revision:s.revision}
+  await saveState(blobs,true);go('Hoje');toast('Backup restaurado.')
+}
+function offlineInfo(){
+  dialog('Instalação e uso offline',`<h3 class="status">${status()}</h3>`+
+    hint('Na primeira abertura, mantenha a conexão até a confirmação do download dos 57 vídeos. No Chrome para Android, abra o menu ⋮ e escolha Adicionar à tela inicial ou Instalar app.')+
+    hint('Atualizações são aplicadas ao fechar todas as janelas do app e reabrir. O histórico é separado por endereço e navegador.')+
+    actions(button('Verificar arquivos',()=>{close();setupOffline(true)},'btn','refresh-cw'),
+    installEvent?button('Instalar',async()=>{await installEvent.prompt();installEvent=null;close()},'primary','download'):''))
+}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e})
+function offlineStatus(text,ok=false){
+  offline=text;ready=ok
+  document.querySelectorAll('.status').forEach(b=>{b.innerHTML=status()})
+}
+async function setupOffline(update=false){
+  offlineStatus('Preparando offline')
+  try{
+    worker=await navigator.serviceWorker.register('./sw.js',{type:'module',updateViaCache:'none'})
+    if(update)worker.update().catch(()=>{})
+    if(!worker.active){
+      const installing=worker.installing||worker.waiting
+      if(!installing)throw Error()
+      await new Promise((resolve,reject)=>{
+        const check=()=>{if(installing.state==='activated')resolve();if(installing.state==='redundant')reject()}
+        installing.addEventListener('statechange',check);check()
+      })
+    }
+    const ch=new MessageChannel()
+    ch.port1.onmessage=e=>{ch.port1.close();offlineStatus(e.data?'Pronto para usar offline':'Download incompleto',e.data)}
+    worker.active.postMessage('check',[ch.port2])
+    navigator.storage?.persist?.().catch(()=>{})
+  }catch{offlineStatus('Verificar download')}
+}
+window.addEventListener('online',()=>{if(!ready)setupOffline()})
+
+const aiFallback=msg=>dialog('OpenRouter',hint(msg)+actions(button('Usar sugestão local',()=>go('Preferências'),'primary')))
+async function request(path,data){
+  const res=await fetch('./api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(65000)})
+  const result=await res.json()
+  if(!res.ok)throw Error(result.error)
+  return result
+}
+async function aiDialog(){
+  if(location.hostname!=='localhost')return aiFallback('No PC, abra Iniciar.cmd e use o endereço localhost. Neste endereço, as sugestões locais funcionam sem chave.')
+  dialog('OpenRouter',hint('Verificando a configuração local…'))
+  try{
+    const token=$('#dialog-title')
+    const result=await request('models',{})
+    if(!token.isConnected)return
+    if(!result.configured){
+      dialog('Conectar OpenRouter',hint('A chave será guardada no perfil local do Windows, fora do projeto e do backup. Use uma chave com limite de gastos.')+
+      '<label>Chave da API<input type="password" id="secret" autocomplete="off"></label>'+
+      actions(button('Salvar no PC',async()=>{await request('key',{key:val('secret').trim()});await aiDialog()},'primary')))
+      return
+    }
+    const models=result.models
+    dialog('Sugestão com IA',hint(received()+' O modelo pode cobrar por uso.')+
+      (models.length?select('model','Modelo',models,models[0])+select('mode','Pedido',[['new','Montar nova sequência'],['adjust','Ajustar sequência atual']],'new'):hint('Nenhum modelo compatível no momento.'))+
+      actions(button('Preferências',()=>go('Preferências')),models.length?button('Revisar envio',()=>aiReview(val('model'),val('mode')==='adjust'),'primary'):'')+
+      (result.env?hint('Chave configurada por variável de ambiente.'):button('Remover chave do PC',()=>confirmAction('Remover chave?','Você poderá configurar outra chave depois.','Remover',async()=>{await request('key',{key:null});toast('Chave removida.')}),'link danger')))
+  }catch(e){aiFallback(e.message+' Confira se o serviço local está aberto.')}
+}
+function aiReview(model,adjust){
+  const summary=M.aiSummary(s,adjust)
+  if(!summary.permitidos.length)return aiFallback('Não há exercícios compatíveis.')
+  dialog('Revisar envio',hint('Modelo '+model+'. O OpenRouter e o provedor receberão preferências e até 10 treinos recentes. Nomes pessoais, títulos, exercícios próprios e vídeos ficam no aparelho.')+
+    `<p>${summary.objetivo} · ${summary.nivel} · ${summary.dias} dias · ${summary.minutos} min</p>
+    <details><summary>Ver todos os dados enviados</summary><pre>${h(JSON.stringify(summary,null,2))}</pre></details>`+
+    actions(button('Cancelar',close),button('Enviar e gerar',async()=>{
+      dialog('Gerando sugestão',hint('Aguarde até um minuto. Sua sequência continua intacta.'))
+      const token=$('#dialog-title')
+      try{
+        const result=await request('generate',{model,summary})
+        if(token.isConnected)await draft(M.aiPlans(result,summary),'replace','Sugestão da IA. Confira cada exercício e as metas antes de ativar.')
+      }catch(e){aiFallback(e.message+' Nenhuma ficha foi alterada.')}
+    },'primary','sparkles')))
+}
+try{
+  db=await database('personal',['data','videos'])
+  s=await read(db,'data','state')
+  if(!s){s=M.initial();await save(db,s)}
+  render();setupOffline()
+  if((s.history.length||s.custom.length||s.plans.some(p=>!p.example))&&Date.now()-s.backup>7*86400000)toast('Lembrete: exporte um backup em Ajustes.')
+}catch(e){root.textContent='Não foi possível abrir os dados locais. Verifique o armazenamento do navegador e reabra o app. '+e.message}

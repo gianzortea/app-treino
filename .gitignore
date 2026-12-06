@@ -1,0 +1,6 @@
+work/
+node_modules/
+.env*
+*.backup.json
+ritmo-*.json
+*.log
