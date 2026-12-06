@@ -140,8 +140,47 @@ export async function lockToken(token,key){
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,encoder.encode(credential(token)))
   return {iv,bytes}
 }
+async function unlock(cfg){
+  return credential(utf8.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:cfg.access.iv},cfg.key,cfg.access.bytes)))
+}
+
+// No invitation is hosted online or embedded in a URL. Bind the purpose,
+// destination and timestamp to the ciphertext so none can be substituted.
+export const inviteTTL=10*60*1000
+const invitePrefix='RITMO:1:'+repoId+':'
+export async function invite(cfg){
+  if(!cfg.base||cfg.paired)throw Error('Sincronize no PC antes de conectar o celular.')
+  await remote(cfg)
+  const token=await unlock(cfg)
+  const iv=crypto.getRandomValues(new Uint8Array(12))
+  const header=invitePrefix+Date.now()+':'
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode(header)},cfg.key,encoder.encode(token))
+  return header+b64(iv)+b64(new Uint8Array(bytes))
+}
+export function checkInvite(text){
+  if(typeof text!=='string'||text.length>500||!text.startsWith(invitePrefix))throw Error('Leia o QR de conexão que aparece no Ritmo do PC.')
+  const match=/^(\d{13}):([A-Za-z0-9+/]{16})([A-Za-z0-9+/]{60,360}={0,2})$/.exec(text.slice(invitePrefix.length))
+  if(!match)throw Error('Convite inválido. Gere outro QR no PC.')
+  const [,time,nonce,payload]=match,age=Date.now()-Number(time)
+  if(age< -60000||age>inviteTTL)throw Error('QR fora do prazo. Confira os relógios e gere outro no PC.')
+  return {header:invitePrefix+time+':',nonce,payload}
+}
+export async function join(text,password){
+  const {header,nonce,payload}=checkInvite(text)
+  const key=await derive(password)
+  let token
+  try{
+    token=utf8.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(nonce),additionalData:encoder.encode(header)},key,decode(payload)))
+  }catch{throw Error('Senha incorreta ou QR danificado. Tente novamente.')}
+  const config={key,paired:true,access:await lockToken(token,key)}
+  // Never persist the invitation or replace access before validating the
+  // private repo and decrypting the current data with the supplied key.
+  const r=await remote(config)
+  if(!r.data)throw Error('Sincronize o PC antes de conectar o celular.')
+  return config
+}
 async function call(cfg,route,body,missing=false){
-  const token=utf8.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:cfg.access.iv},cfg.key,cfg.access.bytes))
+  const token=await unlock(cfg)
   const headers={Authorization:'Bearer '+credential(token),Accept:'application/vnd.github+json'}
   if(body)headers['Content-Type']='application/json'
   let res
@@ -152,7 +191,7 @@ async function call(cfg,route,body,missing=false){
   if(missing&&res.status===404)return null
   if(!res.ok){
     if(body&&[409,422].includes(res.status))throw new Retry('O outro aparelho enviou mudanças. Tentando atualizar.')
-    const msg={401:'Token inválido ou expirado. Atualize o acesso.',403:'Confira a permissão Contents → Read and write e os limites do GitHub.',
+    const msg={401:cfg.paired?'Acesso vencido. Atualize o token no PC e leia o novo QR.':'Token inválido ou expirado. Atualize o acesso.',403:'Confira a permissão Contents → Read and write e os limites do GitHub.',
       404:'Confira se o token tem acesso ao repositório de dados.',429:'Limite do GitHub. Tente novamente mais tarde.'}
     throw Error(msg[res.status]||'GitHub indisponível ('+res.status+').')
   }
@@ -164,7 +203,7 @@ export async function remote(cfg){
   if(meta.private!==true||meta.id!==repoId||meta.default_branch!=='main')throw Error('Sincronização bloqueada. Confira o repositório privado e a branch main.')
   const file=await call(cfg,path+'?ref=main',undefined,true)
   if(!file){
-    if(cfg.base)throw Error('O arquivo remoto desapareceu. A sincronização foi suspensa.')
+    if(cfg.base||cfg.paired)throw Error('O arquivo remoto desapareceu. A sincronização foi suspensa.')
     return {data:null,sha:null}
   }
   if(file.type!=='file'||!file.sha||file.size>LIMIT||file.encoding!=='base64')throw Error('Arquivo remoto inválido.')

@@ -2,6 +2,7 @@ import * as M from './model.js'
 import {database,read,save} from './db.js'
 import {icons} from './icons.js'
 import * as Sync from './sync.js'
+import * as QR from './qr.js'
 
 const $=s=>document.querySelector(s)
 const root=$('#app'), modal=$('#modal')
@@ -59,6 +60,7 @@ document.addEventListener('change',e=>{
   if(e.target.dataset.f)run(handlers.get(e.target.dataset.f),e)
 })
 function clearModal(){
+  endPairing()
   document.body.append($('#toast'))
   if(mediaURL){URL.revokeObjectURL(mediaURL);mediaURL=null}
   modal.innerHTML=''
@@ -482,7 +484,7 @@ function settings(){
   ${option('upload','Importar',received(),chooseFile)}
   ${option('database','Backup completo',s.backup?'Última exportação em '+date(s.backup):'Inclui vídeos próprios e rascunho.',()=>exportFile('backup'))}</div>
   ${hint('Limpar os dados do navegador pode apagar todos os registros. Guarde o backup em um local privado. Os arquivos exportados não são criptografados.')}
-  <details><summary>Créditos e versão</summary><p>Ritmo 1.1 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), Manrope (OFL) e Lucide (ISC). As demonstrações são referências visuais.</p></details></div>`
+  <details><summary>Créditos e versão</summary><p>Ritmo 1.2 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
 }
 
 function exportsMenu(){
@@ -724,7 +726,10 @@ async function synchronize(){
 }
 const tokenLink='https://github.com/settings/personal-access-tokens/new?name=Ritmo&target_name=gianzortea&contents=write&expires_in=90'
 function syncPanel(){
-  if(!syncConfig)return syncSetup()
+  if(!syncConfig)return dialog('Conectar aparelhos',
+    option('smartphone','Ler QR do PC','No celular, leia o convite e digite a senha.',startScan)+
+    option('lock-keyhole','Configurar no PC','Conecte o GitHub e defina a senha do Ritmo.',syncSetup)+
+    hint('A primeira conexão precisa de internet. Depois, o treino funciona offline.'))
   const last=syncConfig.at?new Date(syncConfig.at).toLocaleString('pt-BR'):'Nenhuma sincronização concluída'
   const retry=()=>{close();queueSync();if(['Treino','Editor','Preferências'].includes(page))go('Hoje')}
   dialog('Sincronização online',`<h3 class="syncBadge">${syncBadge()}</h3>`+
@@ -732,23 +737,25 @@ function syncPanel(){
     (syncError?`<div class="notice">${h(syncError)}</div>`:'')+
     hint('O Ritmo verifica ao abrir, ao voltar à tela, ao reconectar e a cada 2 minutos em uso. Pausa na tela de treino, no editor, nas preferências e nas janelas abertas. A sessão é enviada ao finalizar.')+
     actions(button('Verificar agora',retry,'btn','refresh-cw'),review?button('Comparar versões',syncReview,'primary'):'')+
-    option('lock-keyhole',syncConfig.base?'Atualizar token':'Corrigir acesso','Se o token vencer, crie outro para este aparelho.',syncSetup)+
+    (syncConfig.paired?option('smartphone','Ler novo QR do PC','Para renovar o acesso deste aparelho.',startScan):
+      option('smartphone','Conectar celular','Mostrar um QR privado para entrar com a mesma senha.',pairConsent)+
+      option('lock-keyhole',syncConfig.base?'Atualizar token':'Corrigir acesso','Se o token vencer, renove no PC e gere outro QR.',syncSetup))+
     button('Desconectar este aparelho',()=>confirmAction('Desconectar?', 'O acesso salvo neste navegador será removido. Fichas e histórico continuam aqui e no GitHub. Uma transferência já enviada pode terminar.', 'Desconectar',async()=>{
       await save(db,s,[],false,null);resetSync(null);render()
     }),'link danger'))
 }
 function syncSetup(){
   const renew=!!syncConfig?.base
-  dialog(renew?'Atualizar token':'Conectar aparelhos',
+  dialog(renew?'Atualizar token':'Configurar no PC',
     hint('Use apenas aparelhos de confiança. O navegador guarda o acesso para sincronizar sem pedir a senha de novo.')+
     `<h3>1. Acesso ao GitHub</h3><p><a href="${tokenLink}" target="_blank" rel="noreferrer">Criar token no GitHub ↗</a></p>
-    <p class="hint">Na conta gianzortea, dê um nome diferente para cada aparelho. Em <b>Only select repositories</b>, marque apenas <b>app-treino-dados</b>. Em <b>Contents</b>, escolha <b>Read and write</b>. Gere o token e cole aqui.</p>
-    <label>Token deste aparelho<input id="syncToken" type="password" autocomplete="off" placeholder="github_pat_…"></label>`+
+    <p class="hint">Na conta gianzortea, marque <b>Only select repositories</b> e apenas <b>app-treino-dados</b>. Em <b>Contents</b>, escolha <b>Read and write</b>. Gere o token exclusivo do Ritmo e cole aqui.</p>
+    <label>Token do Ritmo<input id="syncToken" type="password" autocomplete="off" placeholder="github_pat_…"></label>`+
     (renew?'':`<h3>2. Senha da sincronização</h3>
-    <p class="hint">No primeiro aparelho, crie uma senha longa e exclusiva. Repita a mesma senha no outro. Guarde-a em lugar seguro. Não há recuperação pelo GitHub.</p>
+    <p class="hint">Crie uma senha exclusiva, de preferência com várias palavras aleatórias. Se já usa a sincronização, mantenha a senha atual. Guarde-a em lugar seguro. Não há recuperação pelo GitHub.</p>
     <label>Senha · mínimo de 14 caracteres<input type="password" id="syncPass" autocomplete="new-password"></label>
     <label>Confirmar senha<input type="password" id="syncAgain" autocomplete="new-password"></label>`)+
-    hint('Ao conectar, fichas, sequência, preferências, exercícios próprios e sessões finalizadas serão reunidos e enviados criptografados ao repositório privado. O GitHub preserva versões anteriores. Vídeos próprios, perfis, rascunhos e treinos em andamento ficam locais.')+
+    hint(sharedInfo)+hint('Depois, toque em Sincronizado → Conectar celular para gerar o convite.')+
     actions(button('Cancelar',close),button(renew?'Salvar token':'Conectar e sincronizar',async()=>{
       const token=Sync.credential(val('syncToken').trim())
       if(!renew&&val('syncPass')!==val('syncAgain'))return toast('As senhas estão diferentes.')
@@ -756,6 +763,89 @@ function syncSetup(){
       const config={...(renew?syncConfig:{}),key,access:await Sync.lockToken(token,key)}
       await save(db,s,[],false,config);resetSync(config);go('Hoje')
       toast(navigator.onLine?'Conferindo a conexão…':'O Ritmo vai conectar quando a internet voltar.')
+    },'primary','cloud')))
+}
+const sharedInfo='Fichas, sequência, preferências, exercícios próprios e treinos finalizados são sincronizados com criptografia. O GitHub preserva versões anteriores. Vídeos próprios, perfis, rascunhos e treinos em andamento ficam locais.'
+let scanController,inviteTimer
+function endPairing(){
+  scanController?.abort()
+  scanController=null
+  clearTimeout(inviteTimer)
+  inviteTimer=null
+  const canvas=$('#pairCode')
+  if(canvas)canvas.width=canvas.height=0
+}
+const hidePairing=()=>{
+  if(scanController||$('#pairCode'))close()
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hidePairing()})
+window.addEventListener('pagehide',hidePairing)
+
+function pairConsent(){
+  if(!syncConfig?.base||syncError||review){
+    return toast('Conclua a sincronização no PC antes de gerar o QR.')
+  }
+  dialog('Conectar celular',
+    hint('O celular receberá o mesmo token do PC, protegido pela senha de sincronização. Quem tiver o QR e a senha poderá obter todas as permissões desse token.')+
+    '<p><a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noreferrer">Conferir permissões no GitHub ↗</a></p>'+
+    '<label class="pairConsent"><input type="checkbox" id="limited">Conferi que o token só acessa app-treino-dados, com Contents em leitura e escrita. Confio neste celular.</label>'+
+    hint('Mostre o QR pessoalmente. Para bloquear o acesso de um celular perdido, revogue o token no GitHub. Isso desconecta os dois aparelhos.')+
+    actions(button('Cancelar',close),button('Mostrar QR privado',async()=>{
+      if(!$('#limited').checked)return toast('Confira as permissões do token antes de continuar.')
+      dialog('Conectar celular',hint('Verificando o repositório privado…'))
+      const marker=$('#dialog-title')
+      try{
+        const text=await Sync.invite(syncConfig)
+        if(!marker.isConnected)return
+        if(document.hidden){close();return}
+        dialog('Leia com o Ritmo no celular',
+          '<p>Abra <b>Conectar → Ler QR do PC</b> e digite a senha de sincronização.</p>'+
+          '<canvas id="pairCode" aria-label="Convite privado em QR code"></canvas>'+
+          hint('O Ritmo aceita este QR por 10 minutos. Não fotografe nem compartilhe. Feche esta janela assim que terminar.')+
+          actions(button('Ocultar QR',close,'primary')))
+        QR.draw($('#pairCode'),text)
+        inviteTimer=setTimeout(()=>{close();toast('Gere outro QR para conectar.')},Sync.inviteTTL)
+      }catch(e){
+        if(marker.isConnected||$('#pairCode')){close();toast(e.message)}
+      }
+    },'primary','smartphone')))
+}
+function scanError(msg){
+  dialog('Ler QR do PC',hint(msg)+actions(button('Voltar',syncPanel),button('Tentar novamente',startScan,'primary')))
+}
+function startScan(){
+  if(!navigator.onLine)return toast('Conecte o celular à internet para entrar pela primeira vez.')
+  dialog('Ler QR do PC',
+    hint('No PC, abra Sincronizado → Conectar celular. Permita a câmera e enquadre o QR inteiro. A imagem é lida só neste aparelho.')+
+    '<video id="pairCamera" playsinline muted></video>'+actions(button('Cancelar',close)))
+  scanController=new AbortController()
+  const {signal}=scanController
+  QR.scan($('#pairCamera'),signal,text=>{
+    if(signal.aborted)return
+    try{Sync.checkInvite(text);pairPassword(text)}
+    catch(e){scanError(e.message)}
+  }).catch(()=>{
+    if(!signal.aborted)scanError('Não foi possível usar a câmera. No Chrome, permita a câmera para o Ritmo, feche outros apps que a estejam usando e tente de novo.')
+  })
+}
+function pairPassword(text){
+  dialog('Entrar com a senha',
+    hint('Digite a senha do Ritmo definida no PC. O celular guardará o acesso para sincronizar automaticamente.')+
+    '<label>Senha da sincronização<input type="password" id="pairPassword" autocomplete="off" maxlength="200"></label>'+
+    hint(sharedInfo)+'<p role="status" id="pairMessage"></p>'+
+    actions(button('Ler outro QR',startScan),button('Entrar e sincronizar',async()=>{
+      const input=$('#pairPassword'),message=$('#pairMessage')
+      message.textContent='Verificando o acesso…'
+      const password=input.value;input.value=''
+      try{
+        const access=await Sync.join(text,password)
+        if(!input.isConnected)return
+        const config={...syncConfig,...access}
+        await save(db,s,[],false,config)
+        resetSync(config);go('Hoje');toast('Celular conectado. Buscando atualizações…')
+      }catch(e){
+        if(input.isConnected){message.textContent=e.message;input.focus()}
+      }
     },'primary','cloud')))
 }
 function syncReview(){

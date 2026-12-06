@@ -18,13 +18,18 @@ Para uma sequência personalizada, abra Fichas → Nova ficha → Sugestão loca
 
 ## Sincronização online opcional
 
-O app abre imediatamente com os dados do aparelho. Para sincronizar entre PC e Android, comece no aparelho que já tem as fichas desejadas. Exporte um backup antes de conectar.
+O app abre imediatamente com os dados do aparelho. Para sincronizar entre PC e Android, exporte um backup das fichas existentes e conecte primeiro o PC. Escolha o endereço que pretende usar no PC, por exemplo localhost para usar o OpenRouter.
 
-1. Em **Conectar** ou **Ajustes → Sincronização online**, abra o link para criar um token fine-grained na conta dona do repositório. Use um token exclusivo por aparelho. Em **Only select repositories**, marque apenas **gianzortea/app-treino-dados**. Em **Contents**, selecione **Read and write**. Não conceda acesso a todos os repositórios.
-2. Cole o token no Ritmo e crie uma senha longa e exclusiva para criptografar os dados. Guarde-a em um gerenciador de senhas. Essa senha não é a do GitHub. Aguarde **Sincronizado**.
-3. Repita no segundo aparelho com outro token e a mesma senha. No PC, configure o endereço que pretende usar, por exemplo localhost para o OpenRouter.
+1. No PC, abra **Conectar → Configurar no PC**. Crie um token fine-grained exclusivo para o Ritmo. Em **Only select repositories**, marque apenas **gianzortea/app-treino-dados**. Em **Contents**, selecione **Read and write**. Não conceda outras permissões.
+2. Cole o token e crie uma senha longa e exclusiva para o Ritmo. Guarde-a em um gerenciador de senhas. Aguarde **Sincronizado**. Se o PC já estiver sincronizado, mantenha o token restrito e a senha existentes.
+3. No PC, abra **Sincronizado → Conectar celular**, confira o alcance do token no GitHub e selecione **Mostrar QR privado**.
+4. No celular, abra **Conectar → Ler QR do PC** dentro do Ritmo. Permita a câmera, enquadre o código e digite a senha do Ritmo. Aguarde **Sincronizado**. Depois, o PC pode ficar desligado.
 
-O app consulta o GitHub ao abrir, ao voltar à tela, ao reconectar e a cada dois minutos enquanto visível. Alterações locais aguardam cerca de quatro segundos. Durante o treino, a edição ou uma janela aberta, a verificação aguarda uma tela livre. Se fechar antes do envio, o app retoma na próxima abertura. Toque no indicador para verificar agora, atualizar um token vencido ou desconectar. Para revogar acesso em um aparelho perdido, exclua seu token no GitHub.
+O convite é diferente do QR de instalação. É gerado no PC e lido no celular sem hospedagem, link ou serviço de leitura externo. Ele contém o mesmo token cifrado com AES-GCM. O app verifica o horário e aceita convites por dez minutos. Esse prazo não revoga cópias do token. Quem tiver uma cópia do QR e a senha pode recuperar a credencial fora do app. Mostre o QR pessoalmente e feche-o após a leitura. O Ritmo verifica a identidade e a privacidade do repositório, mas cabe a você verificar todas as permissões do token no GitHub.
+
+Se o token vencer, use **Atualizar token** no PC e **Ler novo QR do PC** no celular. Em caso de perda de um aparelho ou exposição do convite, [revogue o token](https://github.com/settings/personal-access-tokens). Isso interrompe o acesso online de todos os aparelhos que o usam. A revogação não apaga cópias offline. As conexões antigas com tokens individuais continuam funcionando.
+
+O app consulta o GitHub ao abrir, ao voltar à tela, ao reconectar e a cada dois minutos enquanto visível. Alterações locais aguardam cerca de quatro segundos. Durante o treino, a edição ou uma janela aberta, a verificação aguarda uma tela livre. Se fechar antes do envio, o app retoma na próxima abertura. Toque no indicador para verificar agora, renovar o acesso ou desconectar.
 
 O arquivo criptografado leva fichas, sequência, preferências, cadastro de exercícios e sessões finalizadas. Registros com IDs diferentes são reunidos. Exclusões de fichas são propagadas entre aparelhos conectados. Quando duas alterações disputam o mesmo item, use **Revisar versões**. Rascunho, nomes dos perfis, treino aberto, chave OpenRouter e vídeos pessoais ficam locais. Os 57 vídeos do catálogo são baixados com o aplicativo.
 
@@ -54,5 +59,7 @@ O serviço aceita chamadas apenas do endereço local. Escolha um modelo que ofer
 - O service worker verifica SHA-256 no download. Arquivos do app e dados pessoais ficam em bases IndexedDB separadas. Não depende do CacheStorage.
 
 ## Créditos
+
+O app inclui cópias locais de [qrcode-generator 2.0.4](https://www.npmjs.com/package/qrcode-generator/v/2.0.4) e [jsQR 1.4.0](https://www.npmjs.com/package/jsqr/v/1.4.0). As licenças ficam em `docs/vendor`.
 
 [Workout Free Videos](https://github.com/namnq/workout-free-videos) fornece 57 vídeos sob CC0. As miniaturas foram extraídas dos vídeos. Nomes e orientações em português fazem parte deste app. A capa é uma ilustração fotográfica gerada por IA. Ícones [Lucide](https://lucide.dev/) e fonte [Manrope](https://fonts.google.com/specimen/Manrope). Licenças em docs.

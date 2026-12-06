@@ -56,6 +56,40 @@ test('Históricos se unem. Sessão aberta, rascunho e vídeos são locais',()=>{
 })
 const key=await S.derive('senha longa para testes')
 const cfg={key,access:await S.lockToken('github_pat_'+'0'.repeat(30),key)}
+test('Convite privado entrega o mesmo acesso com a senha, sem publicar o QR',async t=>{
+  const base=fresh(),packed=await S.seal(base,key),pc={...cfg,base,sha:'saved'}
+  const token='github_pat_'+'0'.repeat(30)
+  const stub=t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    assert.equal(opts.method,'GET')
+    assert(!url.includes(token))
+    assert.equal(opts.headers.Authorization,'Bearer '+token)
+    return Response.json(url.includes('/contents/')?
+      {type:'file',size:packed.length,encoding:'base64',content:btoa(packed),sha:'saved'}:
+      {id:1486176855,private:true,default_branch:'main'})
+  })
+  const code=await S.invite(pc)
+  assert(!code.includes(token)&&!code.includes('https:'))
+  assert.notEqual(code,await S.invite(pc))
+  const count=stub.mock.callCount()
+  await assert.rejects(S.join(code,'senha totalmente errada'),/incorreta/)
+  const altered=code.split(':');altered[3]=String(Number(altered[3])-1000)
+  await assert.rejects(S.join(altered.join(':'),'senha longa para testes'),/danificado/)
+  assert.equal(stub.mock.callCount(),count)
+  const phone=await S.join(code,'senha longa para testes')
+  assert(phone.paired&&!phone.key.extractable)
+  assert.deepEqual((await S.remote(phone)).data,base)
+  await assert.rejects(S.invite({...phone,base}))
+  stub.mock.restore()
+  t.mock.method(globalThis,'fetch',async()=>Response.json({id:1486176855,private:false}))
+  await assert.rejects(S.join(code,'senha longa para testes'),/bloqueada/)
+})
+test('Convites expirados, desconhecidos, inválidos ou de outro repositório falham',()=>{
+  const pack=time=>'RITMO:1:1486176855:'+time+':'+'A'.repeat(80)
+  for(const code of [pack(Date.now()-S.inviteTTL-1),pack(Date.now()+120000),
+    pack(Date.now()).replace('1486176855','42'),'https://example.com','x'.repeat(600),null]){
+    assert.throws(()=>S.checkInvite(code))
+  }
+})
 test('Criptografia íntegra. Senha errada e arquivo adulterado falham',async()=>{
   const packed=await S.seal(fresh(),key)
   assert(!packed.includes('leg-press'))
