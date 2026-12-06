@@ -484,7 +484,7 @@ function settings(){
   ${option('upload','Importar',received(),chooseFile)}
   ${option('database','Backup completo',s.backup?'Última exportação em '+date(s.backup):'Inclui vídeos próprios e rascunho.',()=>exportFile('backup'))}</div>
   ${hint('Limpar os dados do navegador pode apagar todos os registros. Guarde o backup em um local privado. Os arquivos exportados não são criptografados.')}
-  <details><summary>Créditos e versão</summary><p>Ritmo 1.2.1 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
+  <details><summary>Créditos e versão</summary><p>Ritmo 1.3 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
 }
 
 function exportsMenu(){
@@ -725,6 +725,34 @@ async function synchronize(){
   }finally{syncing=false;paintSync()}
 }
 const tokenLink='https://github.com/settings/personal-access-tokens/new?name=Ritmo&target_name=gianzortea&contents=write&expires_in=90'
+function passwordField(id,label,autocomplete='new-password'){
+  return `<label for="${id}">${label}</label><div class="passwordField">
+    <input type="password" id="${id}" autocomplete="${autocomplete}" autocapitalize="none" spellcheck="false" maxlength="200">
+    <button type="button" class="square eyeToggle" aria-label="Mostrar senha" title="Mostrar senha" aria-controls="${id}" aria-pressed="false">${icon('eye')}</button>
+    </div>`
+}
+function revealPassword(btn,show){
+  const input=btn.previousElementSibling
+  const {selectionStart,selectionEnd}=input
+  input.type=show?'text':'password'
+  input.setSelectionRange(selectionStart,selectionEnd)
+  btn.title=show?'Ocultar senha':'Mostrar senha'
+  btn.setAttribute('aria-label',btn.title)
+  btn.setAttribute('aria-pressed',String(show))
+  btn.innerHTML=show?icon('eye').replace('</svg>','<path d="M3 3L21 21"/></svg>'):icon('eye')
+}
+function hidePasswords(){
+  modal.querySelectorAll('.eyeToggle[aria-pressed=true]').forEach(btn=>revealPassword(btn,false))
+}
+modal.addEventListener('pointerdown',e=>{
+  if(e.target.closest('.eyeToggle'))e.preventDefault()
+})
+modal.addEventListener('click',e=>{
+  const btn=e.target.closest('.eyeToggle')
+  if(btn)revealPassword(btn,btn.getAttribute('aria-pressed')==='false')
+})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hidePasswords()})
+window.addEventListener('pagehide',hidePasswords)
 function syncPanel(){
   if(!syncConfig)return dialog('Conectar aparelhos',
     option('smartphone','Ler QR do PC','No celular, leia o convite e digite a senha.',startScan)+
@@ -739,6 +767,7 @@ function syncPanel(){
     actions(button('Verificar agora',retry,'btn','refresh-cw'),review?button('Comparar versões',syncReview,'primary'):'')+
     (syncConfig.paired?option('smartphone','Ler novo QR do PC','Para renovar o acesso deste aparelho.',startScan):
       option('smartphone','Conectar celular','Mostrar um QR privado para entrar com a mesma senha.',pairConsent)+
+      (syncConfig.base?option('lock-keyhole','Alterar senha','Corrigir a senha sem desconectar os aparelhos.',passwordChange):'')+
       option('lock-keyhole',syncConfig.base?'Atualizar token':'Corrigir acesso','Se o token vencer, renove no PC e gere outro QR.',syncSetup))+
     button('Desconectar este aparelho',()=>confirmAction('Desconectar?', 'O acesso salvo neste navegador será removido. Fichas e histórico continuam aqui e no GitHub. Uma transferência já enviada pode terminar.', 'Desconectar',async()=>{
       await save(db,s,[],false,null);resetSync(null);render()
@@ -753,17 +782,49 @@ function syncSetup(){
     <label>Token do Ritmo<input id="syncToken" type="password" autocomplete="off" placeholder="github_pat_…"></label>`+
     (renew?'':`<h3>2. Senha da sincronização</h3>
     <p class="hint">Crie uma senha exclusiva, de preferência com várias palavras aleatórias. Se já usa a sincronização, mantenha a senha atual. Guarde-a em lugar seguro. Não há recuperação pelo GitHub.</p>
-    <label>Senha · mínimo de ${Sync.minPasswordLength} caracteres<input type="password" id="syncPass" autocomplete="new-password"></label>
-    <label>Confirmar senha<input type="password" id="syncAgain" autocomplete="new-password"></label>`)+
+    ${passwordField('syncPass','Senha · mínimo de '+Sync.minPasswordLength+' caracteres')}
+    ${passwordField('syncAgain','Confirmar senha')}`)+
     hint(sharedInfo)+hint('Depois, toque em Sincronizado → Conectar celular para gerar o convite.')+
     actions(button('Cancelar',close),button(renew?'Salvar token':'Conectar e sincronizar',async()=>{
       const token=Sync.credential(val('syncToken').trim())
       if(!renew&&val('syncPass')!==val('syncAgain'))return toast('As senhas estão diferentes.')
+      hidePasswords()
       const key=renew?syncConfig.key:await Sync.derive(val('syncPass'))
       const config={...(renew?syncConfig:{}),key,access:await Sync.lockToken(token,key)}
       await save(db,s,[],false,config);resetSync(config);go('Hoje')
       toast(navigator.onLine?'Conferindo a conexão…':'O Ritmo vai conectar quando a internet voltar.')
     },'primary','cloud')))
+}
+function passwordChange(){
+  dialog('Alterar senha',
+    hint('Este PC já tem acesso. Você pode corrigir a senha sem digitar a antiga. Os aparelhos conectados mantêm o acesso e as fichas.')+
+    passwordField('newPass','Nova senha · mínimo de '+Sync.minPasswordLength+' caracteres')+
+    passwordField('newAgain','Confirmar nova senha')+
+    hint('Guarde a nova senha. Para conectar outro aparelho, gere um novo QR. A troca não revoga o token do GitHub.')+
+    '<p role="status" id="changeMessage"></p>'+
+    actions(button('Cancelar',close),button('Salvar nova senha',async()=>{
+      const message=$('#changeMessage'),password=val('newPass')
+      if(password!==val('newAgain')){message.textContent='As senhas estão diferentes.';return}
+      if(!navigator.onLine||syncing){message.textContent='Aguarde a conexão e tente novamente.';return}
+      hidePasswords()
+      message.textContent='Salvando a nova senha…'
+      const cfg=syncConfig,revision=s.revision
+      try{
+        const config=await Sync.changePassword(cfg,password,async()=>{
+          const stored=await read(db,'data','state')
+          return message.isConnected&&syncConfig===cfg&&stored.revision===revision
+        })
+        await save(db,s,[],false,config)
+        resetSync(config)
+        dialog('Senha alterada',hint('Os aparelhos conectados continuam com acesso. Se algum mostrar aviso de versão, feche e reabra o Ritmo com internet.')+
+          actions(button('Concluir',close,'primary','check')))
+      }catch(e){
+        const msg=e instanceof Sync.Retry?'A sincronização mudou. Feche esta janela, verifique a sincronização e tente novamente.':e.message
+        if(message.isConnected)message.textContent=msg
+        else toast(msg)
+        queueSync()
+      }
+    },'primary')))
 }
 const sharedInfo='Fichas, sequência, preferências, exercícios próprios e treinos finalizados são sincronizados com criptografia. O GitHub preserva versões anteriores. Vídeos próprios, perfis, rascunhos e treinos em andamento ficam locais.'
 let scanController,inviteTimer
@@ -781,7 +842,7 @@ const hidePairing=()=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hidePairing()})
 window.addEventListener('pagehide',hidePairing)
 
-function pairConsent(){
+function pairConsent(askPassword=false){
   if(!syncConfig?.base||syncError||review){
     return toast('Conclua a sincronização no PC antes de gerar o QR.')
   }
@@ -790,12 +851,14 @@ function pairConsent(){
     '<p><a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noreferrer">Conferir permissões no GitHub ↗</a></p>'+
     '<label class="pairConsent"><input type="checkbox" id="limited">Conferi que o token só acessa app-treino-dados, com Contents em leitura e escrita. Confio neste celular.</label>'+
     hint('Mostre o QR pessoalmente. Para bloquear o acesso de um celular perdido, revogue o token no GitHub. Isso desconecta os dois aparelhos.')+
+    (askPassword===true?hint('A senha foi alterada. Confirme a nova senha para emitir o convite.')+passwordField('invitePassword','Senha atual','off'):'')+
     actions(button('Cancelar',close),button('Mostrar QR privado',async()=>{
       if(!$('#limited').checked)return toast('Confira as permissões do token antes de continuar.')
+      const password=$('#invitePassword')?.value
       dialog('Conectar celular',hint('Verificando o repositório privado…'))
       const marker=$('#dialog-title')
       try{
-        const text=await Sync.invite(syncConfig)
+        const text=await Sync.invite(syncConfig,password)
         if(!marker.isConnected)return
         if(document.hidden){close();return}
         dialog('Leia com o Ritmo no celular',
@@ -806,6 +869,7 @@ function pairConsent(){
         QR.draw($('#pairCode'),text)
         inviteTimer=setTimeout(()=>{close();toast('Gere outro QR para conectar.')},Sync.inviteTTL)
       }catch(e){
+        if(marker.isConnected&&e instanceof Sync.PasswordNeeded)return pairConsent(true)
         if(marker.isConnected||$('#pairCode')){close();toast(e.message)}
       }
     },'primary','smartphone')))
@@ -831,11 +895,12 @@ function startScan(){
 function pairPassword(text){
   dialog('Entrar com a senha',
     hint('Digite a senha do Ritmo definida no PC. O celular guardará o acesso para sincronizar automaticamente.')+
-    '<label>Senha da sincronização<input type="password" id="pairPassword" autocomplete="off" maxlength="200"></label>'+
+    passwordField('pairPassword','Senha da sincronização','off')+
     hint(sharedInfo)+'<p role="status" id="pairMessage"></p>'+
     actions(button('Ler outro QR',startScan),button('Entrar e sincronizar',async()=>{
       const input=$('#pairPassword'),message=$('#pairMessage')
       message.textContent='Verificando o acesso…'
+      hidePasswords()
       const password=input.value;input.value=''
       try{
         const access=await Sync.join(text,password)

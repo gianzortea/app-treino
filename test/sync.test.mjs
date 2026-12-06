@@ -62,6 +62,61 @@ test('Senha de 8 caracteres funciona nos dois aparelhos. Sete são rejeitados',a
   assert.deepEqual(await S.unseal(await S.seal(fresh(),pc),phone),fresh())
 })
 const cfg={key,access:await S.lockToken('github_pat_'+'0'.repeat(30),key)}
+async function onlineStore(t){
+  let revision=1,content=btoa(await S.seal(fresh(),key))
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(!url.includes('/contents/'))return Response.json({private:true,id:1486176855,default_branch:'main'})
+    if(options.method==='PUT'){
+      const body=JSON.parse(options.body)
+      if(body.sha!==String(revision))return new Response('',{status:409})
+      content=body.content
+      return Response.json({content:{sha:String(++revision)}})
+    }
+    return Response.json({type:'file',encoding:'base64',size:atob(content).length,sha:String(revision),content})
+  })
+  return {pc:{...cfg,sha:'1',base:fresh()},get version(){return revision},get packed(){return atob(content)}}
+}
+test('Troca sem senha antiga. Aparelhos antigos e novos sobrevivem a múltiplas trocas',async t=>{
+  const store=await onlineStore(t),original=store.pc
+  const oldInvite=await S.invite(original)
+  const pass='oito0001'
+  let pc=await S.changePassword(original,pass,()=>true)
+  assert(!store.packed.includes(pass))
+  assert(!store.packed.includes('github_pat_'))
+  await assert.rejects(S.join(oldInvite,'senha longa para testes'))
+  await assert.rejects(S.remote(cfg)) // First-time enrollment cannot use the old key.
+  const invite=await S.invite(pc)
+  await assert.rejects(S.join(invite,'senha longa para testes'))
+  const phone=await S.join(invite,pass)
+  await assert.rejects(S.changePassword({...phone,base:fresh()},'oito0002',()=>true))
+  pc=await S.changePassword(pc,'oito0002',()=>true)
+  await assert.rejects(S.join(invite,pass))
+  const updates=fresh()
+  updates.plans[0].title='Mudança offline'
+  const v1=await S.exchange({...original,paired:true},updates,()=>true)
+  assert(v1.config.slot)
+  assert.equal((await S.remote(phone)).data.plans[0].title,'Mudança offline')
+  assert.equal((await S.remote(pc)).data.plans[0].title,'Mudança offline')
+  // Lost acknowledgment: the original PC still syncs and can issue a new QR.
+  await assert.rejects(S.invite(original),S.PasswordNeeded)
+  const newest=await S.join(await S.invite(original,'oito0002'),'oito0002')
+  assert.equal((await S.remote(newest)).data.plans[0].title,'Mudança offline')
+})
+test('Troca preserva o arquivo se a senha é curta, há alterações pendentes ou escrita concorrente',async t=>{
+  const store=await onlineStore(t),{pc}=store
+  await assert.rejects(S.changePassword(pc,'curta',()=>true))
+  await assert.rejects(S.changePassword(pc,'oito0001',()=>false),S.Retry)
+  assert.equal(store.version,1)
+  await assert.rejects(S.changePassword(pc,'oito0001',async()=>{
+    const local=fresh()
+    local.next='demo-2'
+    await S.exchange(pc,local,()=>true)
+    return true
+  }),S.Retry)
+  await assert.rejects(S.changePassword(pc,'oito0001',()=>true),S.Retry)
+  assert.equal(store.version,2)
+  assert.equal((await S.remote(pc)).data.next,'demo-2')
+})
 test('Convite privado entrega o mesmo acesso com a senha, sem publicar o QR',async t=>{
   const base=fresh(),packed=await S.seal(base,key),pc={...cfg,base,sha:'saved'}
   const token='github_pat_'+'0'.repeat(30)

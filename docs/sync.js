@@ -113,20 +113,38 @@ export async function derive(password){
 async function transform(bytes,stream){
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer())
 }
-export async function seal(data,key){
+// V2 separates the long-lived data key from the password used for enrollment.
+// Only devices with a saved baseline take the migration path from V1. Once
+// enrolled, each device keeps its own encrypted copy (slot) in IndexedDB.
+const slotDomain=encoder.encode('ritmo/device-key/2/'+repoId)
+const dataDomain=ring=>ring?encoder.encode('ritmo/sync/2/'+repoId+'/'+JSON.stringify(ring)):domain
+const importDataKey=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt'])
+async function protectKey(raw,key){
+  const iv=crypto.getRandomValues(new Uint8Array(12))
+  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:slotDomain},key,raw)
+  return {iv:b64(iv),cipher:b64(new Uint8Array(cipher))}
+}
+async function openKey(slot,key){
+  try{
+    const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(slot.iv),additionalData:slotDomain},key,decode(slot.cipher))
+    if(raw.byteLength!==32)throw Error()
+    return new Uint8Array(raw)
+  }catch{throw Error('Acesso inválido. Para conectar um aparelho novo, use a senha atual e um QR novo.')}
+}
+export async function seal(data,key,ring){
   const iv=crypto.getRandomValues(new Uint8Array(12))
   const plain=encoder.encode(JSON.stringify(checked(data)))
   const bytes=await transform(plain,new CompressionStream('gzip'))
-  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:domain},key,bytes)
-  const packed=JSON.stringify({version:1,iv:b64(iv),cipher:b64(new Uint8Array(cipher))})
+  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:dataDomain(ring)},key,bytes)
+  const packed=JSON.stringify({version:ring?2:1,ring,iv:b64(iv),cipher:b64(new Uint8Array(cipher))})
   if(packed.length>LIMIT)throw Error('O arquivo ultrapassou o limite de sincronização. Use o backup local.')
   return packed
 }
 export async function unseal(packed,key){
   const doc=JSON.parse(packed)
-  if(doc.version!==1)throw Error('Versão de dados desconhecida. Atualize o app.')
+  if(doc.version!==(doc.ring?2:1))throw Error('Versão de dados desconhecida. Atualize o app.')
   let bytes
-  try{bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(doc.iv),additionalData:domain},key,decode(doc.cipher))}
+  try{bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(doc.iv),additionalData:dataDomain(doc.ring)},key,decode(doc.cipher))}
   catch{throw Error('Senha incorreta ou dados danificados. Nenhuma alteração foi aplicada.')}
   return checked(JSON.parse(utf8.decode(await transform(bytes,new DecompressionStream('gzip')))))
 }
@@ -149,13 +167,20 @@ async function unlock(cfg){
 // destination and timestamp to the ciphertext so none can be substituted.
 export const inviteTTL=10*60*1000
 const invitePrefix='RITMO:1:'+repoId+':'
-export async function invite(cfg){
+export class PasswordNeeded extends Error{}
+export async function invite(cfg,password){
   if(!cfg.base||cfg.paired)throw Error('Sincronize no PC antes de conectar o celular.')
-  await remote(cfg)
+  const r=await remote(cfg)
+  let key=cfg.key
+  if(r.ring&&!equal(r.ring.current,r.slot)){
+    if(!password)throw new PasswordNeeded('A senha mudou. Digite a senha atual para gerar o QR.')
+    key=await derive(password)
+    await openKey(r.ring.current,key)
+  }
   const token=await unlock(cfg)
   const iv=crypto.getRandomValues(new Uint8Array(12))
   const header=invitePrefix+Date.now()+':'
-  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode(header)},cfg.key,encoder.encode(token))
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode(header)},key,encoder.encode(token))
   return header+b64(iv)+b64(new Uint8Array(bytes))
 }
 export function checkInvite(text){
@@ -178,7 +203,7 @@ export async function join(text,password){
   // private repo and decrypting the current data with the supplied key.
   const r=await remote(config)
   if(!r.data)throw Error('Sincronize o PC antes de conectar o celular.')
-  return config
+  return {...config,slot:r.slot}
 }
 async function call(cfg,route,body,missing=false){
   const token=await unlock(cfg)
@@ -208,9 +233,34 @@ export async function remote(cfg){
     return {data:null,sha:null}
   }
   if(file.type!=='file'||!file.sha||file.size>LIMIT||file.encoding!=='base64')throw Error('Arquivo remoto inválido.')
-  if(cfg.base&&cfg.sha===file.sha)return {data:cfg.base,sha:file.sha}
-  const data=await unseal(atob(file.content),cfg.key)
-  return {sha:file.sha,data}
+  const packed=atob(file.content),{version,ring}=JSON.parse(packed)
+  if(version===1&&!ring&&!cfg.slot){
+    const data=cfg.base&&cfg.sha===file.sha?cfg.base:await unseal(packed,cfg.key)
+    return {sha:file.sha,data}
+  }
+  if(version!==2||!ring?.current||!ring?.legacy)throw Error('Versão de dados incompatível. Nenhum dado foi alterado.')
+  const slot=cfg.slot||(cfg.base?ring.legacy:ring.current)
+  const dataKey=await importDataKey(await openKey(slot,cfg.key))
+  const data=await unseal(packed,dataKey)
+  return {sha:file.sha,data,dataKey,ring,slot}
+}
+export async function changePassword(cfg,password,isCurrent){
+  if(!cfg?.base||cfg.paired)throw Error('Use o PC que já está sincronizado.')
+  const key=await derive(password)
+  const r=await remote(cfg)
+  if(cfg.sha!==r.sha)throw new Retry('Há alterações online. Sincronize antes de alterar a senha.')
+  const raw=r.slot?await openKey(r.slot,cfg.key):crypto.getRandomValues(new Uint8Array(32))
+  const slot=await protectKey(raw,key)
+  const ring={current:slot,legacy:r.ring?.legacy||await protectKey(raw,cfg.key)}
+  const access=await lockToken(await unlock(cfg),key)
+  const content=btoa(await seal(r.data,await importDataKey(raw),ring))
+  raw.fill(0)
+  if(!await isCurrent())throw new Retry('O acesso local mudou. Reabra o app.')
+  // Same file and SHA guard as a normal sync. A stale writer cannot undo the
+  // rotation. If the acknowledgment is lost, the original device slot still works.
+  const result=await call(cfg,path,{branch:'main',message:'Atualiza acesso do Ritmo',content,sha:r.sha})
+  if(!result?.content?.sha)throw Error('Não foi possível confirmar a troca. Sincronize e tente novamente.')
+  return {...cfg,key,access,slot,sha:result.content.sha,at:Date.now()}
 }
 export async function exchange(cfg,local,isCurrent,decision){
   const r=await remote(cfg)
@@ -220,11 +270,11 @@ export async function exchange(cfg,local,isCurrent,decision){
   if(conflicts.length)return {review:{conflicts,sha:r.sha,local,remote:r.data,choices}}
   let sha=r.sha
   if(!equal(data,r.data)){
-    const content=btoa(await seal(data,cfg.key))
+    const content=btoa(await seal(data,r.dataKey||cfg.key,r.ring))
     if(!await isCurrent())throw new Retry('Dados locais alterados.')
     const result=await call(cfg,path,{branch:'main',message:'Atualiza Ritmo',content,...(sha?{sha}:{})})
     if(!result?.content?.sha)throw new Retry('Verificando o envio.')
     sha=result.content.sha
   }
-  return {config:{...cfg,base:data,sha,at:Date.now()},changed:!equal(data,local)}
+  return {config:{...cfg,slot:r.slot,base:data,sha,at:Date.now()},changed:!equal(data,local)}
 }

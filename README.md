@@ -35,6 +35,14 @@ O arquivo criptografado leva fichas, sequência, preferências, cadastro de exer
 
 Somente o repositório privado de dados recebe o arquivo, protegido com AES-GCM e senha derivada por PBKDF2. O GitHub mantém o histórico de versões. A senha não pode ser recuperada pelo GitHub. A chave e o acesso ficam no navegador para permitir sincronização automática. Use aparelhos e apps de confiança, pois sites na mesma origem compartilham permissões de armazenamento. O token e a chave de sincronização não entram no backup. O limite do arquivo remoto compactado e criptografado é de 950 KB. Em caso de erro, os dados locais continuam disponíveis.
 
+### Corrigir a senha sem desconectar os aparelhos
+
+No PC que já sincronizou, usando o mesmo navegador e endereço, abra **Sincronizado → Alterar senha**. Digite e confirme a nova senha de pelo menos oito caracteres. O olho mostra ou oculta cada campo. Use **Salvar nova senha** e aguarde **Senha alterada**. Não é necessário lembrar a senha anterior. Para uma conexão nova, gere outro QR e use a senha corrigida.
+
+Os aparelhos que já têm o acesso salvo continuam sincronizando, inclusive se estavam offline durante a troca. Caso ainda usem uma versão anterior à 1.3, feche todas as janelas do Ritmo e reabra com internet. Não limpe os dados do navegador.
+
+A primeira troca cria uma chave aleatória para os dados. O arquivo privado mantém uma cópia dessa chave protegida pela senha atual e outra pela chave original, para que instalações antigas possam migrar. A chave original continua capaz de abrir os dados se alguém tiver acesso ao arquivo criptografado. A troca corrige o acesso pelo app e não serve para revogar credenciais comprometidas. Em caso de exposição, revogue o token no GitHub.
+
 ## Dados e cópias de segurança
 
 Os dois perfis locais compartilham fichas, preferências e histórico, sem autenticação. Sem conectar a sincronização, os dados continuam apenas no aparelho. Para transferência manual, use Ajustes → Exportar e transfira o arquivo JSON de forma privada. Restaurar um backup desliga a sincronização no aparelho até que seja conectado novamente.
