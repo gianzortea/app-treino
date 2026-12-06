@@ -1,6 +1,7 @@
 import * as M from './model.js'
 import {database,read,save} from './db.js'
 import {icons} from './icons.js'
+import * as Sync from './sync.js'
 
 const $=s=>document.querySelector(s)
 const root=$('#app'), modal=$('#modal')
@@ -27,8 +28,12 @@ const range=i=>i.min+(i.max!==i.min?'–'+i.max:'')+(i.unit==='s'?' s':' reps')
 const target=i=>`${i.sets} × ${range(i)}`
 const empty=(ico,t,txt,btn='')=>`<div class="panel empty">${icon(ico)}${title(t)}${hint(txt)}${btn}</div>`
 const saveState=async(blobs,reset)=>{
-  try{await save(db,s,blobs,reset)}
-  catch(e){s=await read(db,'data','state')||M.initial(); close();go('Hoje');throw Error('Não foi possível salvar. '+e.message)}
+  try{
+    await save(db,s,blobs,reset)
+    if(reset)resetSync(null)
+    else if(syncConfig)queueSync(4000)
+  }
+  catch(e){s=await read(db,'data','state')||M.initial();resetSync(await read(db,'data','sync')); close();go('Hoje');throw Error('Não foi possível salvar. '+e.message)}
 }
 function toast(t){
   const el=$('#toast')
@@ -86,7 +91,8 @@ function render(){
   const selected=page==='Treino'?'Hoje':page in sections?page:'Fichas'
   const nav=Object.entries(sections).map(([k,i])=>button(k,()=>go(k),'nav '+(selected===k?'current':''),i,selected===k?'aria-current="page"':'')).join('')
   const profile=button(`<span class="avatar">${icon(s.role==='admin'?'shield-check':'user-round')}</span><span class="ptxt"><b>${h(name())}</b><small>${s.role==='admin'?'Administrador':'Pessoal'}</small></span>${icon('chevron-down')}`,profiles,'profile','','aria-label="Trocar perfil"')
-  root.innerHTML=`<aside>${logo}<nav>${nav}</nav>${profile}</aside><main><div class="mobilebar">${logo}${profile}</div>${views[page]()}</main>`
+  const syncButton=button(syncBadge(),syncPanel,'syncBadge')
+  root.innerHTML=`<aside>${logo}<nav>${nav}</nav>${syncButton}${profile}</aside><main><div class="mobilebar">${logo}${syncButton}${profile}</div>${views[page]()}</main>`
   if(page==='Exercícios')attachFilter()
   tick();clean()
 }
@@ -468,6 +474,7 @@ function settings(){
   return `<div class="narrow">${head('Ajustes','Ritmo · Dados locais')}
   <div class="panel pad">${option('users-round','Perfis',name(),profiles)}
   ${option('smartphone','Instalação e uso offline',offline,offlineInfo)}
+  ${option('cloud','Sincronização online','Conectar aparelhos e verificar atualizações.',syncPanel)}
   ${option('sliders-horizontal','Preferências','Equipamentos, objetivos e exclusões.',()=>go('Preferências'))}
   ${option('sparkles','OpenRouter','Sugestão com IA no computador.',()=>aiDialog())}</div>
   <h2>Arquivos e backup</h2><div class="panel pad">
@@ -475,7 +482,7 @@ function settings(){
   ${option('upload','Importar',received(),chooseFile)}
   ${option('database','Backup completo',s.backup?'Última exportação em '+date(s.backup):'Inclui vídeos próprios e rascunho.',()=>exportFile('backup'))}</div>
   ${hint('Limpar os dados do navegador pode apagar todos os registros. Guarde o backup em um local privado. Os arquivos exportados não são criptografados.')}
-  <details><summary>Créditos e versão</summary><p>Ritmo 1.0 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), Manrope (OFL) e Lucide (ISC). As demonstrações são referências visuais.</p></details></div>`
+  <details><summary>Créditos e versão</summary><p>Ritmo 1.1 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), Manrope (OFL) e Lucide (ISC). As demonstrações são referências visuais.</p></details></div>`
 }
 
 function exportsMenu(){
@@ -543,7 +550,7 @@ function importPreview(file){
       })
     },'link'):'')+
     actions(button('Cancelar',close),button(isBackup?'Restaurar':'Importar',async()=>{
-      if(isBackup)return confirmAction('Substituir todos os dados?','Exporte um backup dos dados atuais se precisar guardá-los. A substituição é definitiva.','Substituir tudo',()=>restore(file))
+      if(isBackup)return confirmAction('Substituir todos os dados?','Exporte um backup dos dados atuais se precisar guardá-los. A substituição é definitiva e desliga a sincronização deste aparelho.','Substituir tudo',()=>restore(file))
       s=M.merge(s,file,r.plans.map((_,i)=>$('#choice'+i)?.value||'keep'),$('#prefs')?.value==='use')
       await saveState();go('Fichas');toast('Importação concluída.')
     },'primary')),true)
@@ -593,7 +600,10 @@ async function setupOffline(update=false){
     navigator.storage?.persist?.().catch(()=>{})
   }catch{offlineStatus('Verificar download')}
 }
-window.addEventListener('online',()=>{if(!ready)setupOffline()})
+window.addEventListener('online',()=>{
+  if(!ready)setupOffline(true)
+  else worker?.update().catch(()=>{})
+})
 
 const aiFallback=msg=>dialog('OpenRouter',hint(msg)+actions(button('Usar sugestão local',()=>go('Preferências'),'primary')))
 async function request(path,data){
@@ -637,10 +647,152 @@ function aiReview(model,adjust){
       }catch(e){aiFallback(e.message+' Nenhuma ficha foi alterada.')}
     },'primary','sparkles')))
 }
+
+// Sync state lives in a separate IndexedDB record, never in personal backups.
+let syncConfig,review,decision,syncError='',syncDue=0,syncing=false,failures=0,dirty=false
+const POLL=120000
+function syncBadge(){
+  const label=!syncConfig?'Conectar':!navigator.onLine?'Sem conexão':syncing?'Sincronizando':review?'Revisar versões':syncError?'Verificar acesso':dirty?'Pendente':'Sincronizado'
+  return icon(!navigator.onLine?'cloud-off':review||syncError?'triangle-alert':syncing?'refresh-cw':'cloud')+label
+}
+function paintSync(){
+  document.querySelectorAll('.syncBadge').forEach(el=>{
+    el.innerHTML=syncBadge()
+    el.classList.toggle('warn',!!(review||syncError))
+  })
+}
+function resetSync(config){
+  syncConfig=config
+  syncError='';review=decision=null;failures=0;syncDue=0
+  dirty=!!config;paintSync()
+}
+function queueSync(delay=0){
+  syncDue=Date.now()+delay
+  if(delay)dirty=true
+  paintSync()
+}
+function canSync(){
+  return navigator.onLine&&!document.hidden&&!busy&&!modal.open&&!['Treino','Editor','Preferências'].includes(page)&&!document.activeElement?.matches('input,select,textarea')
+}
+function watchSync(){
+  window.addEventListener('online',()=>queueSync())
+  window.addEventListener('offline',paintSync)
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)queueSync()})
+  const check=()=>{
+    if(syncConfig&&!syncing&&Date.now()>=syncDue&&canSync())synchronize()
+  }
+  setInterval(check,1000)
+  check()
+}
+async function synchronize(){
+  syncing=true;paintSync()
+  const cfg=syncConfig,revision=s.revision
+  const current=()=>canSync()&&cfg===syncConfig&&revision===s.revision
+  const fresh=async()=>{
+    const stored=await read(db,'data','state')
+    if(stored.revision!==revision&&current())throw Error('Dados alterados em outra aba. Reabra o aplicativo.')
+    return current()&&stored.revision===revision
+  }
+  try{
+    if(!await fresh())return
+    const result=await Sync.exchange(cfg,M.clone(Sync.snapshot(s)),fresh,decision)
+    if(!await fresh())return
+    if(result.review){
+      if(!review)toast('Duas versões diferentes. Toque em Revisar versões.')
+      review=result.review
+    }else{
+      const {config,changed}=result
+      if(changed||cfg.sha!==config.sha){
+        const updated=changed?Sync.applySnapshot(s,config.base):s
+        busy=true
+        try{
+          await save(db,updated,[],false,config)
+          s=updated
+          if(changed){render();toast('Atualizações recebidas.')}
+        }finally{busy=false}
+      }
+      syncConfig=config;review=null;dirty=false
+    }
+    decision=null;syncError='';failures=0;syncDue=Date.now()+POLL
+  }catch(e){
+    if(cfg===syncConfig){
+      syncError=e.message
+      syncDue=Date.now()+(e instanceof Sync.Retry&&failures<3?4000:Math.min(600000,30000*2**failures))
+      failures++
+    }
+  }finally{syncing=false;paintSync()}
+}
+const tokenLink='https://github.com/settings/personal-access-tokens/new?name=Ritmo&target_name=gianzortea&contents=write&expires_in=90'
+function syncPanel(){
+  if(!syncConfig)return syncSetup()
+  const last=syncConfig.at?new Date(syncConfig.at).toLocaleString('pt-BR'):'Nenhuma sincronização concluída'
+  const retry=()=>{close();queueSync();if(['Treino','Editor','Preferências'].includes(page))go('Hoje')}
+  dialog('Sincronização online',`<h3 class="syncBadge">${syncBadge()}</h3>`+
+    hint('Última verificação · '+last)+
+    (syncError?`<div class="notice">${h(syncError)}</div>`:'')+
+    hint('O Ritmo verifica ao abrir, ao voltar à tela, ao reconectar e a cada 2 minutos em uso. Pausa na tela de treino, no editor, nas preferências e nas janelas abertas. A sessão é enviada ao finalizar.')+
+    actions(button('Verificar agora',retry,'btn','refresh-cw'),review?button('Comparar versões',syncReview,'primary'):'')+
+    option('lock-keyhole',syncConfig.base?'Atualizar token':'Corrigir acesso','Se o token vencer, crie outro para este aparelho.',syncSetup)+
+    button('Desconectar este aparelho',()=>confirmAction('Desconectar?', 'O acesso salvo neste navegador será removido. Fichas e histórico continuam aqui e no GitHub. Uma transferência já enviada pode terminar.', 'Desconectar',async()=>{
+      await save(db,s,[],false,null);resetSync(null);render()
+    }),'link danger'))
+}
+function syncSetup(){
+  const renew=!!syncConfig?.base
+  dialog(renew?'Atualizar token':'Conectar aparelhos',
+    hint('Use apenas aparelhos de confiança. O navegador guarda o acesso para sincronizar sem pedir a senha de novo.')+
+    `<h3>1. Acesso ao GitHub</h3><p><a href="${tokenLink}" target="_blank" rel="noreferrer">Criar token no GitHub ↗</a></p>
+    <p class="hint">Na conta gianzortea, dê um nome diferente para cada aparelho. Em <b>Only select repositories</b>, marque apenas <b>app-treino-dados</b>. Em <b>Contents</b>, escolha <b>Read and write</b>. Gere o token e cole aqui.</p>
+    <label>Token deste aparelho<input id="syncToken" type="password" autocomplete="off" placeholder="github_pat_…"></label>`+
+    (renew?'':`<h3>2. Senha da sincronização</h3>
+    <p class="hint">No primeiro aparelho, crie uma senha longa e exclusiva. Repita a mesma senha no outro. Guarde-a em lugar seguro. Não há recuperação pelo GitHub.</p>
+    <label>Senha · mínimo de 14 caracteres<input type="password" id="syncPass" autocomplete="new-password"></label>
+    <label>Confirmar senha<input type="password" id="syncAgain" autocomplete="new-password"></label>`)+
+    hint('Ao conectar, fichas, sequência, preferências, exercícios próprios e sessões finalizadas serão reunidos e enviados criptografados ao repositório privado. O GitHub preserva versões anteriores. Vídeos próprios, perfis, rascunhos e treinos em andamento ficam locais.')+
+    actions(button('Cancelar',close),button(renew?'Salvar token':'Conectar e sincronizar',async()=>{
+      const token=Sync.credential(val('syncToken').trim())
+      if(!renew&&val('syncPass')!==val('syncAgain'))return toast('As senhas estão diferentes.')
+      const key=renew?syncConfig.key:await Sync.derive(val('syncPass'))
+      const config={...(renew?syncConfig:{}),key,access:await Sync.lockToken(token,key)}
+      await save(db,s,[],false,config);resetSync(config);go('Hoje')
+      toast(navigator.onLine?'Conferindo a conexão…':'O Ritmo vai conectar quando a internet voltar.')
+    },'primary','cloud')))
+}
+function syncReview(){
+  const r=review
+  const describe=(key,v,side)=>{
+    const label=id=>side.plans.find(p=>p.id===id)?.title||'Sem ficha'
+    const exercise=id=>M.ex(side,id)?.name||id
+    if(!v)return hint('Excluída')
+    if(key.startsWith('plans/'))return summarize(v,side)
+    if(key==='next')return hint(label(v))
+    if(key==='order')return hint(v.map(label).join(' → '))
+    if(key==='prefs')return hint([v.goal,v.level,v.days+' dias',v.minutes+' min',
+      ...v.gear,...v.priority,'Favoritos '+v.likes.map(exercise).join(', '),'Evitar '+v.avoid.map(exercise).join(', ')].join(' · '))
+    if(key.startsWith('custom/'))return hint([v.name,v.group,gear(v),v.tip].join(' · '))
+    return hint(v.title+' · '+date(v.end))+v.items.map(i=>hint(exercise(i.id)+' · '+(i.done?'Feito':'Pendente')+' · '+target(i)+' · '+i.logs.map(l=>logtext(l,i)).join(', '))).join('')
+  }
+  dialog('Comparar versões',hint('Escolha o que manter nos dois aparelhos. Nenhuma das versões será substituída até a confirmação. Se quiser guardar uma cópia, exporte um backup antes.')+
+    r.conflicts.map((c,n)=>`<section class="strip"><h3>${h(c.title)}</h3>
+      <b>Neste aparelho</b>${describe(c.key,c.l,r.local)}<br>
+      <b>Online</b>${describe(c.key,c.r,r.remote)}
+      ${select('resolve'+n,'Manter',[['','Escolha uma versão'],['local','Deste aparelho'],['remote','Online']],'')}</section>`).join('')+
+    actions(button('Voltar',close),button('Aplicar escolhas',()=>{
+      const choices={...r.choices}
+      for(const [n,c] of r.conflicts.entries()){
+        if(!val('resolve'+n))return toast('Escolha uma versão em cada item.')
+        choices[c.key]=val('resolve'+n)
+      }
+      decision={...r,choices};review=null;dirty=true;go('Hoje');queueSync()
+      toast('Conferindo as versões escolhidas…')
+    },'primary')),true)
+}
+
 try{
   db=await database('personal',['data','videos'])
   s=await read(db,'data','state')
   if(!s){s=M.initial();await save(db,s)}
-  render();setupOffline()
+  resetSync(await read(db,'data','sync'))
+  render();setupOffline();watchSync()
   if((s.history.length||s.custom.length||s.plans.some(p=>!p.example))&&Date.now()-s.backup>7*86400000)toast('Lembrete: exporte um backup em Ajustes.')
 }catch(e){root.textContent='Não foi possível abrir os dados locais. Verifique o armazenamento do navegador e reabra o app. '+e.message}

@@ -16,9 +16,23 @@ Hoje mostra a próxima ficha e permite retomar uma sessão. Concluir marca o exe
 
 Para uma sequência personalizada, abra Fichas → Nova ficha → Sugestão local. Escolha as preferências, gere e revise as fichas. Ativar uma sequência substitui as fichas atuais, preservando as sessões. A sugestão local prioriza favoritos, vídeos e movimentos conhecidos. O catálogo usa categorias amplas de equipamentos. Exclua variações indisponíveis em Exercícios a evitar. Os exemplos e sugestões não substituem orientação profissional.
 
+## Sincronização online opcional
+
+O app abre imediatamente com os dados do aparelho. Para sincronizar entre PC e Android, comece no aparelho que já tem as fichas desejadas. Exporte um backup antes de conectar.
+
+1. Em **Conectar** ou **Ajustes → Sincronização online**, abra o link para criar um token fine-grained na conta dona do repositório. Use um token exclusivo por aparelho. Em **Only select repositories**, marque apenas **gianzortea/app-treino-dados**. Em **Contents**, selecione **Read and write**. Não conceda acesso a todos os repositórios.
+2. Cole o token no Ritmo e crie uma senha longa e exclusiva para criptografar os dados. Guarde-a em um gerenciador de senhas. Essa senha não é a do GitHub. Aguarde **Sincronizado**.
+3. Repita no segundo aparelho com outro token e a mesma senha. No PC, configure o endereço que pretende usar, por exemplo localhost para o OpenRouter.
+
+O app consulta o GitHub ao abrir, ao voltar à tela, ao reconectar e a cada dois minutos enquanto visível. Alterações locais aguardam cerca de quatro segundos. Durante o treino, a edição ou uma janela aberta, a verificação aguarda uma tela livre. Se fechar antes do envio, o app retoma na próxima abertura. Toque no indicador para verificar agora, atualizar um token vencido ou desconectar. Para revogar acesso em um aparelho perdido, exclua seu token no GitHub.
+
+O arquivo criptografado leva fichas, sequência, preferências, cadastro de exercícios e sessões finalizadas. Registros com IDs diferentes são reunidos. Exclusões de fichas são propagadas entre aparelhos conectados. Quando duas alterações disputam o mesmo item, use **Revisar versões**. Rascunho, nomes dos perfis, treino aberto, chave OpenRouter e vídeos pessoais ficam locais. Os 57 vídeos do catálogo são baixados com o aplicativo.
+
+Somente o repositório privado de dados recebe o arquivo, protegido com AES-GCM e senha derivada por PBKDF2. O GitHub mantém o histórico de versões. A senha não pode ser recuperada pelo GitHub. A chave e o acesso ficam no navegador para permitir sincronização automática. Use aparelhos e apps de confiança, pois sites na mesma origem compartilham permissões de armazenamento. O token e a chave de sincronização não entram no backup. O limite do arquivo remoto compactado e criptografado é de 950 KB. Em caso de erro, os dados locais continuam disponíveis.
+
 ## Dados e cópias de segurança
 
-Os dois perfis locais compartilham fichas, preferências e histórico, sem autenticação. Nenhum dado de treino é enviado ao GitHub. A sincronização é manual. Use Ajustes → Exportar e transfira o arquivo JSON de forma privada.
+Os dois perfis locais compartilham fichas, preferências e histórico, sem autenticação. Sem conectar a sincronização, os dados continuam apenas no aparelho. Para transferência manual, use Ajustes → Exportar e transfira o arquivo JSON de forma privada. Restaurar um backup desliga a sincronização no aparelho até que seja conectado novamente.
 
 - **Fichas** leva as metas. Para exportar apenas uma, use o menu da ficha.
 - **Fichas e registros** inclui sessões finalizadas e preferências. Na importação, escolha o que fazer com cada ficha e se quer adotar as preferências. Para reproduzir a ordem do PC, escolha Substituir sequência inteira. Registros já existentes são mantidos.
@@ -34,7 +48,7 @@ O serviço aceita chamadas apenas do endereço local. Escolha um modelo que ofer
 
 ## Desenvolvimento e publicação
 
-- Execute `node --test test/model.test.mjs`.
+- Execute `node --test test/*.test.mjs`.
 - Após editar os arquivos estáticos, execute `node release.mjs` para atualizar os hashes do download offline. Confira com `node release.mjs --check`. Nunca coloque arquivos particulares em docs.
 - Publique a pasta docs da branch main no GitHub Pages. Também pode copiar docs para um servidor estático HTTPS com os tipos MIME corretos. O serviço Node deve ficar restrito ao PC.
 - O service worker verifica SHA-256 no download. Arquivos do app e dados pessoais ficam em bases IndexedDB separadas. Não depende do CacheStorage.

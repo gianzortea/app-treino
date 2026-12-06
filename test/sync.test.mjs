@@ -1,0 +1,102 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as M from '../docs/model.js'
+import * as S from '../docs/sync.js'
+
+const fresh=()=>S.snapshot(M.initial())
+test('Primeiro acesso: as fichas de exemplo não reaparecem',()=>{
+  const r=fresh()
+  r.plans=[M.plan('Nova',[M.item('leg-press')])];r.next=r.plans[0].id
+  r.prefs.days=2
+  const {data,conflicts}=S.reconcile(null,fresh(),r)
+  assert.deepEqual(data,S.snapshot(r))
+  assert.deepEqual(conflicts,[])
+})
+test('Duas edições independentes, ordem, exclusão e próxima ficha',()=>{
+  const b=fresh(),l=fresh(),r=fresh()
+  l.plans[0].title='Local'
+  l.plans.reverse()
+  r.plans.splice(2)
+  r.next=r.plans[1].id
+  const {data,conflicts}=S.reconcile(b,l,r)
+  assert.equal(data.plans.length,2)
+  assert.equal(data.plans[1].title,'Local')
+  assert.equal(data.next,r.next)
+  assert.deepEqual(conflicts,[])
+})
+test('Modificar e excluir a mesma ficha exige escolha',()=>{
+  const b=fresh(),l=fresh(),r=fresh()
+  l.plans[2].title='Alterada'
+  r.plans.pop()
+  const {conflicts}=S.reconcile(b,l,r)
+  assert.equal(conflicts.length,1)
+  const decide=which=>S.reconcile(b,l,r,{[conflicts[0].key]:which}).data
+  assert.equal(decide('local').plans[2].title,'Alterada')
+  assert.equal(decide('remote').plans.length,2)
+})
+test('Históricos se unem. Sessão aberta, rascunho e vídeos são locais',()=>{
+  const l=M.initial(),r=M.initial()
+  for(const s of [l,r]){
+    M.start(s,s.plans[0],false);s.active.items[0].done=true;M.finish(s)
+  }
+  l.custom.push({id:'custom-test',group:'Costas',name:'Meu exercício',tip:'',gear:[],video:true})
+  l.draft={private:true}
+  M.start(l,l.plans[1],false)
+  const {data}=S.reconcile(fresh(),S.snapshot(l),S.snapshot(r))
+  assert.equal(data.history.length,2)
+  assert.equal(data.custom[0].video,false)
+  for(const field of ['names','active','draft','role','revision'])assert(!(field in data))
+  const updated=S.applySnapshot(l,data)
+  assert.deepEqual(updated.active,l.active)
+  assert.deepEqual(updated.draft,l.draft)
+  assert(updated.custom[0].video)
+  updated.plans[0].title='Outro'
+  assert.notEqual(data.plans[0].title,'Outro')
+  assert.deepEqual(S.reconcile(data,data,data).data,data)
+})
+const key=await S.derive('senha longa para testes')
+const cfg={key,access:await S.lockToken('github_pat_'+'0'.repeat(30),key)}
+test('Criptografia íntegra. Senha errada e arquivo adulterado falham',async()=>{
+  const packed=await S.seal(fresh(),key)
+  assert(!packed.includes('leg-press'))
+  assert.deepEqual(await S.unseal(packed,key),fresh())
+  const bad=await S.derive('outra senha para testes')
+  await assert.rejects(S.unseal(packed,bad))
+  const edit=JSON.parse(packed)
+  edit.cipher=edit.cipher.slice(4)
+  await assert.rejects(S.unseal(JSON.stringify(edit),key))
+})
+test('Nunca envia a repositório público, substituído ou com erro de acesso',async t=>{
+  for(const res of [Response.json({private:false,id:1486176855}),Response.json({private:true,id:1}),new Response('',{status:401})]){
+    const stub=t.mock.method(globalThis,'fetch',async()=>res)
+    await assert.rejects(S.exchange(cfg,fresh(),()=>true))
+    assert.equal(stub.mock.callCount(),1)
+    stub.mock.restore()
+  }
+})
+test('Nenhuma gravação se o estado local mudar ou o arquivo remoto sumir',async t=>{
+  const stub=t.mock.method(globalThis,'fetch',async url=>url.includes('/contents/')?new Response('',{status:404}):Response.json({id:1486176855,private:true,default_branch:'main'}))
+  await assert.rejects(S.exchange(cfg,fresh(),()=>false),S.Retry)
+  await assert.rejects(S.exchange({...cfg,base:fresh()},fresh(),()=>true),/desapareceu/)
+  assert(stub.mock.calls.every(c=>c.arguments[1].method==='GET'))
+})
+test('Gravação concorrente exige nova leitura e decisão antiga não sobrescreve',async t=>{
+  const base=fresh(),local=fresh(),remote=fresh()
+  local.plans[0].title='Local'
+  remote.plans[0].title='Online'
+  const packed=await S.seal(remote,key)
+  const cfg2={...cfg,base,sha:'base'}
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    if(opts.method==='PUT'){
+      assert.equal(JSON.parse(opts.body).sha,'new')
+      return new Response('',{status:409})
+    }
+    return Response.json(url.includes('/contents/')?
+      {type:'file',size:packed.length,encoding:'base64',content:btoa(packed),sha:'new'}:
+      {id:1486176855,private:true,default_branch:'main'})
+  })
+  const decision={sha:'old',local,choices:{'plans/demo-0':'local'}}
+  const result=await S.exchange(cfg2,local,()=>true,decision)
+  assert.equal(result.review.conflicts.length,1)
+  await assert.rejects(S.exchange(cfg2,local,()=>true,{...decision,sha:'new'}),S.Retry)
+})

@@ -23,7 +23,7 @@ export function write(db,stores,fn){
   })
 }
 // Compare revisions inside the transaction to prevent stale tabs overwriting newer work.
-export async function save(db,state,blobs=[],reset=false){
+export async function save(db,state,blobs=[],reset=false,sync){
   const copy=structuredClone(state)
   const revision=copy.revision
   copy.revision=crypto.randomUUID()
@@ -32,6 +32,8 @@ export async function save(db,state,blobs=[],reset=false){
     r.onsuccess=()=>{
       if(r.result?.revision!==revision){tx.abort();return}
       s.put(copy,'state')
+      if(reset||sync===null)s.delete('sync')
+      else if(sync)s.put(sync,'sync')
       const v=tx.objectStore('videos')
       if(reset)v.clear()
       for(const [id,blob] of blobs) v.put(blob,id)

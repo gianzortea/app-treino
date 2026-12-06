@@ -41,6 +41,11 @@ main{padding:36px clamp(22px,3.7vw,64px) 60px;width:calc(100% - var(--side));max
 .heading p:first-letter{text-transform:uppercase}
 .status{font-size:13px;gap:7px;color:var(--muted);font-weight:600}
 .status .ico{color:var(--green);width:17px}
+.syncBadge{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;color:var(--muted);padding:10px 16px;border-radius:10px}
+.syncBadge .ico{width:18px;height:18px;color:var(--green)}
+.syncBadge.warn,.syncBadge.warn .ico{color:var(--red)}
+.mobilebar .syncBadge{margin-left:auto;padding:9px;font-size:12px}
+article .syncBadge{background:var(--soft);margin:8px 0}
 .dashboard{display:grid;grid-template-columns:minmax(0,1fr) clamp(285px,25vw,355px);gap:25px;align-items:start}
 section{min-width:0}
 .rail{display:grid;gap:22px}
@@ -160,7 +165,7 @@ main{padding-inline:26px}
 @media(max-width:740px){
 :root{--side:0px}
 aside{position:static;padding:0;border:0}
-aside>.logo,aside>.profile,.desktop,.rx{display:none!important}
+aside>.logo,aside>.profile,aside>.syncBadge,.desktop,.rx{display:none!important}
 .mobilebar{display:flex!important;justify-content:space-between;align-items:center;margin-bottom:22px}
 .mobile{display:block!important}
 .logo{font-size:25px}
