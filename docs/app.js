@@ -95,7 +95,8 @@ function render(){
   const nav=Object.entries(sections).map(([k,i])=>button(k,()=>go(k),'nav '+(selected===k?'current':''),i,selected===k?'aria-current="page"':'')).join('')
   const profile=button(`<span class="avatar">${icon(s.role==='admin'?'shield-check':'user-round')}</span><span class="ptxt"><b>${h(name())}</b><small>${s.role==='admin'?'Administrador':'Pessoal'}</small></span>${icon('chevron-down')}`,profiles,'profile','','aria-label="Trocar perfil"')
   const syncButton=button(syncBadge(),syncPanel,'syncBadge')
-  root.innerHTML=`<aside>${logo}<nav>${nav}</nav>${syncButton}${profile}</aside><main><div class="mobilebar">${logo}${syncButton}${profile}</div>${views[page]()}</main>`
+  root.innerHTML=`<aside>${logo}<nav>${nav}</nav>${syncButton}${profile}</aside><main><div class="mobilebar">${logo}${syncButton}${profile}</div>${updateBanner()}${views[page]()}</main>`
+  paintUpdate()
   if(page==='Exercícios')attachFilter()
   tick();clean()
 }
@@ -477,7 +478,8 @@ function settings(){
   return `<div class="narrow">${head('Ajustes','Ritmo · Dados locais')}
   <div class="panel pad">${option('users-round','Perfis',name(),profiles)}
   ${option('smartphone','Instalação e uso offline',offline,offlineInfo)}
-  ${option('cloud','Sincronização online','Conectar aparelhos e verificar atualizações.',syncPanel)}
+  ${option('refresh-cw','Procurar atualização','Verificar se há uma nova versão do Ritmo.',()=>{checkVersion(true)})}
+  ${option('cloud','Sincronização online','Conectar aparelhos e sincronizar fichas e histórico.',syncPanel)}
   ${option('sliders-horizontal','Preferências','Equipamentos, objetivos e exclusões.',()=>go('Preferências'))}
   ${option('sparkles','OpenRouter','Sugestão com IA no computador.',()=>aiDialog())}</div>
   <h2>Arquivos e backup</h2><div class="panel pad">
@@ -485,7 +487,7 @@ function settings(){
   ${option('upload','Importar',received(),chooseFile)}
   ${option('database','Backup completo',s.backup?'Última exportação em '+date(s.backup):'Inclui vídeos próprios e rascunho.',()=>exportFile('backup'))}</div>
   ${hint('Limpar os dados do navegador pode apagar todos os registros. Guarde o backup em um local privado. Os arquivos exportados não são criptografados.')}
-  <details><summary>Créditos e versão</summary><p>Ritmo 1.4 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), DVIDS, CDC e animações do Ritmo. Créditos dos novos vídeos junto às demonstrações. Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
+  <details><summary>Créditos e versão</summary><p>Ritmo 1.5 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), DVIDS, CDC e animações do Ritmo. Créditos dos novos vídeos junto às demonstrações. Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
 }
 
 function exportsMenu(){
@@ -572,10 +574,102 @@ async function restore(file){
   s={...file.data,revision:s.revision}
   await saveState(blobs,true);go('Hoje');toast('Backup restaurado.')
 }
+// The app version and workout sync have independent lifecycles.
+const sw=navigator.serviceWorker
+let loadedController=sw?.controller,watched,postponed,checkingVersion,lastCheck=0
+function updateTarget(){
+  if(!loadedController)return null
+  if(worker?.waiting?.state==='installed')return worker.waiting
+  // Another tab may already have activated the update. Reload only on consent.
+  if(sw.controller&&sw.controller!==loadedController)return sw.controller
+  return null
+}
+function updateBanner(){
+  return `<div id="appUpdate" hidden>
+    <strong role="status">Nova versão disponível</strong>
+    ${button('Atualizar',applyVersion,'primary','refresh-cw')}
+    ${button('Depois',()=>{postponed=updateTarget();paintUpdate()},'plain')}
+  </div>`
+}
+function paintUpdate(){
+  const box=$('#appUpdate'),target=updateTarget()
+  if(box)box.hidden=!target||target===postponed||['Treino','Editor','Preferências'].includes(page)
+}
+sw?.addEventListener('controllerchange',()=>{
+  // Claiming a page for the first time is an installation, not an update.
+  loadedController||=sw.controller
+  paintUpdate()
+})
+function watchVersions(reg){
+  if(watched===reg)return
+  watched=reg
+  const track=()=>{
+    const installing=reg.installing
+    if(!installing)return
+    installing.addEventListener('statechange',()=>{
+      if(installing.state==='redundant'&&reg.active&&!reg.waiting&&page==='Ajustes'){
+        toast('O download não terminou. Tente procurar a atualização novamente.')
+      }
+      paintUpdate()
+    })
+  }
+  reg.addEventListener('updatefound',track)
+  track();paintUpdate()
+  checkVersion()
+}
+async function checkVersion(manual=false){
+  if(manual){
+    postponed=null
+    paintUpdate()
+    if(updateTarget()){$('#appUpdate').scrollIntoView({block:'nearest'});return}
+  }
+  if(!navigator.onLine||!worker){
+    if(manual)toast(!navigator.onLine?'Conecte-se à internet para procurar uma atualização.':'Aguarde o preparo offline e tente novamente.')
+    return
+  }
+  if(document.hidden&&!manual)return
+  if(manual)toast('Procurando atualização…')
+  try{
+    if(!worker.installing&&!checkingVersion){
+      lastCheck=Date.now()
+      checkingVersion=worker.update().finally(()=>{checkingVersion=null})
+    }
+    await checkingVersion
+    paintUpdate()
+    if(manual&&!updateTarget())toast(worker.installing?'Baixando e verificando os arquivos…':'Você já está na versão mais recente.')
+  }catch{
+    if(manual)toast('Não foi possível verificar a versão. Confira a conexão.')
+  }
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){paintUpdate();if(Date.now()-lastCheck>5000)checkVersion()}
+})
+setInterval(()=>{if(!document.hidden&&Date.now()-lastCheck>=120000)checkVersion()},15000)
+
+async function applyVersion(){
+  const target=updateTarget()
+  if(!target){paintUpdate();return}
+  if(syncing)return toast('Aguarde a sincronização terminar e toque em Atualizar de novo.')
+  if(target===sw.controller){location.reload();return}
+  toast('Aplicando atualização…')
+  await new Promise((resolve,reject)=>{
+    const finish=error=>{
+      clearTimeout(timeout)
+      sw.removeEventListener('controllerchange',changed)
+      if(error)reject(error)
+      else resolve()
+    }
+    const changed=()=>{if(sw.controller===target)finish()}
+    const timeout=setTimeout(()=>finish(Error('A versão ainda não foi ativada. Tente novamente.')),15000)
+    sw.addEventListener('controllerchange',changed)
+    try{target.postMessage('apply-update');changed()}catch(e){finish(e)}
+  })
+  location.reload()
+}
 function offlineInfo(){
   dialog('Instalação e uso offline',`<h3 class="status">${status()}</h3>`+
     hint('Na primeira abertura, mantenha a conexão até a confirmação do download dos vídeos do catálogo. No Chrome para Android, abra o menu ⋮ e escolha Adicionar à tela inicial ou Instalar app.')+
-    hint('Atualizações são aplicadas ao fechar todas as janelas do app e reabrir. O histórico é separado por endereço e navegador.')+
+    hint('Quando o download de uma nova versão terminar, escolha Atualizar ou Depois. Em Ajustes, Procurar atualização mostra o aviso novamente. O histórico é separado por endereço e navegador.')+
     actions(button('Verificar arquivos',()=>{close();setupOffline(true)},'btn','refresh-cw'),
     installEvent?button('Instalar',async()=>{await installEvent.prompt();installEvent=null;close()},'primary','download'):''))
 }
@@ -588,7 +682,8 @@ async function setupOffline(update=false){
   offlineStatus('Preparando offline')
   try{
     worker=await navigator.serviceWorker.register('./sw.js',{type:'module',updateViaCache:'none'})
-    if(update)worker.update().catch(()=>{})
+    watchVersions(worker)
+    if(update)checkVersion()
     if(!worker.active){
       const installing=worker.installing||worker.waiting
       if(!installing)throw Error()
@@ -605,7 +700,7 @@ async function setupOffline(update=false){
 }
 window.addEventListener('online',()=>{
   if(!ready)setupOffline(true)
-  else worker?.update().catch(()=>{})
+  else checkVersion()
 })
 
 const aiFallback=msg=>dialog('OpenRouter',hint(msg)+actions(button('Usar sugestão local',()=>go('Preferências'),'primary')))

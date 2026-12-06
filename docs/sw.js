@@ -1,4 +1,4 @@
-// Ritmo 1.4. The worker only handles bundled assets, never authenticated API requests.
+// Ritmo 1.5. The worker only handles bundled assets, never authenticated API requests.
 import {database,read,write} from './db.js'
 import {assets} from './assets.js'
 
@@ -20,10 +20,20 @@ async function download(url,hash){
 async function ensure(){
   const keys=new Set(await read(await db,'files',null,true))
   const queue=Array.from(urls).filter(([u,h])=>u!==root&&!keys.has(h))
-  const worker=async()=>{while(queue.length){await download(...queue.shift())}}
+  const worker=async()=>{
+    while(queue.length){
+      const [url,hash]=queue.shift()
+      try{await download(url,hash)}
+      catch{
+        // Retry transient failures or stale CDN responses without skipping verification.
+        await new Promise(resolve=>setTimeout(resolve,1500))
+        await download(url+'?v='+hash,hash)
+      }
+    }
+  }
   await Promise.all(Array.from({length:5},worker))
 }
-// New versions wait until all old tabs close. No CacheStorage shared with Cifras.
+// Wait for consent or for every old tab to close. No CacheStorage shared with Cifras.
 self.addEventListener('install',e=>e.waitUntil(ensure()))
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
   const d=await db, keep=new Set(urls.values())
@@ -33,6 +43,7 @@ self.addEventListener('activate',e=>e.waitUntil((async()=>{
 })()))
 self.addEventListener('message',e=>{
   if(e.data==='check')e.waitUntil(ensure().then(()=>e.ports[0].postMessage(true),()=>e.ports[0].postMessage(false)))
+  if(e.data==='apply-update')e.waitUntil(self.skipWaiting())
 })
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url)
