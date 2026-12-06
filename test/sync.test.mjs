@@ -55,6 +55,12 @@ test('Históricos se unem. Sessão aberta, rascunho e vídeos são locais',()=>{
   assert.deepEqual(S.reconcile(data,data,data).data,data)
 })
 const key=await S.derive('senha longa para testes')
+test('Senha de 8 caracteres funciona nos dois aparelhos. Sete são rejeitados',async()=>{
+  await assert.rejects(S.derive('abcdefg'),/8 a 200/)
+  const pc=await S.derive('8m!fP#7z')
+  const phone=await S.derive('8m!fP#7z')
+  assert.deepEqual(await S.unseal(await S.seal(fresh(),pc),phone),fresh())
+})
 const cfg={key,access:await S.lockToken('github_pat_'+'0'.repeat(30),key)}
 test('Convite privado entrega o mesmo acesso com a senha, sem publicar o QR',async t=>{
   const base=fresh(),packed=await S.seal(base,key),pc={...cfg,base,sha:'saved'}

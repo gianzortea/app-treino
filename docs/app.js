@@ -484,7 +484,7 @@ function settings(){
   ${option('upload','Importar',received(),chooseFile)}
   ${option('database','Backup completo',s.backup?'Última exportação em '+date(s.backup):'Inclui vídeos próprios e rascunho.',()=>exportFile('backup'))}</div>
   ${hint('Limpar os dados do navegador pode apagar todos os registros. Guarde o backup em um local privado. Os arquivos exportados não são criptografados.')}
-  <details><summary>Créditos e versão</summary><p>Ritmo 1.2 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
+  <details><summary>Créditos e versão</summary><p>Ritmo 1.2.1 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
 }
 
 function exportsMenu(){
@@ -753,7 +753,7 @@ function syncSetup(){
     <label>Token do Ritmo<input id="syncToken" type="password" autocomplete="off" placeholder="github_pat_…"></label>`+
     (renew?'':`<h3>2. Senha da sincronização</h3>
     <p class="hint">Crie uma senha exclusiva, de preferência com várias palavras aleatórias. Se já usa a sincronização, mantenha a senha atual. Guarde-a em lugar seguro. Não há recuperação pelo GitHub.</p>
-    <label>Senha · mínimo de 14 caracteres<input type="password" id="syncPass" autocomplete="new-password"></label>
+    <label>Senha · mínimo de ${Sync.minPasswordLength} caracteres<input type="password" id="syncPass" autocomplete="new-password"></label>
     <label>Confirmar senha<input type="password" id="syncAgain" autocomplete="new-password"></label>`)+
     hint(sharedInfo)+hint('Depois, toque em Sincronizado → Conectar celular para gerar o convite.')+
     actions(button('Cancelar',close),button(renew?'Salvar token':'Conectar e sincronizar',async()=>{

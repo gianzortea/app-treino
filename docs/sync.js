@@ -102,9 +102,10 @@ function b64(bytes){
   return btoa(out)
 }
 const decode=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0))
+export const minPasswordLength=8
 export async function derive(password){
   password=password.normalize('NFC')
-  if(password.trim().length<14||password.length>200)throw Error('Use uma senha de 14 a 200 caracteres.')
+  if(password.trim().length<minPasswordLength||password.length>200)throw Error(`Use uma senha de ${minPasswordLength} a 200 caracteres.`)
   const material=await crypto.subtle.importKey('raw',encoder.encode(password),'PBKDF2',false,['deriveKey'])
   return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt:domain},
     material,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])

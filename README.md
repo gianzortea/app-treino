@@ -21,7 +21,7 @@ Para uma sequência personalizada, abra Fichas → Nova ficha → Sugestão loca
 O app abre imediatamente com os dados do aparelho. Para sincronizar entre PC e Android, exporte um backup das fichas existentes e conecte primeiro o PC. Escolha o endereço que pretende usar no PC, por exemplo localhost para usar o OpenRouter.
 
 1. No PC, abra **Conectar → Configurar no PC**. Crie um token fine-grained exclusivo para o Ritmo. Em **Only select repositories**, marque apenas **gianzortea/app-treino-dados**. Em **Contents**, selecione **Read and write**. Não conceda outras permissões.
-2. Cole o token e crie uma senha longa e exclusiva para o Ritmo. Guarde-a em um gerenciador de senhas. Aguarde **Sincronizado**. Se o PC já estiver sincronizado, mantenha o token restrito e a senha existentes.
+2. Cole o token e crie uma senha exclusiva de pelo menos 8 caracteres para o Ritmo. Guarde-a em um gerenciador de senhas. Aguarde **Sincronizado**. Se o PC já estiver sincronizado, mantenha o token restrito e a senha existentes.
 3. No PC, abra **Sincronizado → Conectar celular**, confira o alcance do token no GitHub e selecione **Mostrar QR privado**.
 4. No celular, abra **Conectar → Ler QR do PC** dentro do Ritmo. Permita a câmera, enquadre o código e digite a senha do Ritmo. Aguarde **Sincronizado**. Depois, o PC pode ficar desligado.
 
