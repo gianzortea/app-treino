@@ -83,7 +83,7 @@ test('Resumo anônimo e rejeição de respostas inválidas',()=>{
 })
 test('Arquivo de outra versão e dados inválidos são rejeitados',()=>{
   const f=backup(m.initial())
-  assert.throws(()=>m.validate({...f,version:2}))
+  assert.throws(()=>m.validate({...f,version:3}))
   f.data.plans[1].items[0].id='missing'
   assert.throws(()=>m.validate(f))
 })

@@ -27,7 +27,11 @@ const gear=e=>e.gear.join(' + ')||'Peso corporal'
 const meta=e=>h(e.group+' · '+gear(e))
 const number=n=>n.toLocaleString('pt-BR')
 const range=i=>i.min+(i.max!==i.min?'–'+i.max:'')+(i.unit==='s'?' s':' reps')
-const target=i=>`${i.sets} × ${range(i)}`
+const loadText=w=>number(w.min)+(w.min===w.max?'':'–'+number(w.max))+' kg'+(w.side?' por lado':'')
+const block=i=>`${i.sets} × ${range(i)}`+(i.weight?' · '+loadText(i.weight):'')
+const pyramid=i=>i.pyramid?'1 pirâmide · '+i.pyramid.reps+' reps por etapa · '+i.pyramid.kg.map(number).join(' → ')+' kg':''
+const target=i=>(i.pyramid?pyramid(i)+'. Depois, ':'')+block(i)
+const clearExtras=i=>{delete i.weight;delete i.pyramid;delete i.ref}
 const empty=(ico,t,txt,btn='')=>`<div class="panel empty">${icon(ico)}${title(t)}${hint(txt)}${btn}</div>`
 const saveState=async(blobs,reset)=>{
   try{
@@ -141,12 +145,13 @@ function thumb(e){
 }
 function previewRow(i,n){
   const e=exercise(i)
-  return button(`<span class="rownum">${i.done?icon('check'):String(n+1).padStart(2,'0')}</span>${thumb(e)}<span class="grow"><b>${h(e.name)}</b><small class="desktop">${meta(e)}</small><small class="mobile">${target(i)} · ${i.rest} s</small></span><span class="rx">${target(i)}</span><span class="rounded">${icon(e.video?'play':'info')}</span>`,()=>movement(e,i),'preview')
+  return button(`<span class="rownum">${i.done?icon('check'):String(n+1).padStart(2,'0')}</span>${thumb(e)}<span class="grow"><b>${h(e.name)}</b><small>${target(i)} · ${i.rest} s de descanso</small></span><span class="rounded">${icon(e.video?'play':'info')}</span>`,()=>movement(e,i),'preview')
 }
 async function movement(e,i){
   dialog(e.name,`<p>${meta(e)}</p>${e.video?'<video playsinline muted loop controls></video>':hint('Sem demonstração') }
     ${e.video?actions(button('0,5×',()=>{$('video').playbackRate=.5}),button('1×',()=>{$('video').playbackRate=1}),button('Tela cheia',()=>$('video').requestFullscreen(),'btn','expand')):''}
-    ${i?hint(target(i)+' · '+i.rest+' s de descanso'+lastWeight(e.id)):''}<p class="tip">${h(e.tip)}</p>${videoCredit(e.id)}`,true)
+    ${i?hint(target(i)+' · '+i.rest+' s de descanso'+lastWeight(e.id)):''}<p class="tip">${h(e.tip)}</p>
+    ${i?.ref?`<p><a href="${h(i.ref)}" target="_blank" rel="noopener noreferrer">Ver referência no Instagram (online) ↗</a></p>`:''}${videoCredit(e.id)}`,true)
   if(!e.video)return
   const el=$('video')
   el.onerror=()=>toast('Não foi possível reproduzir este vídeo. Confira o download.')
@@ -157,8 +162,8 @@ async function movement(e,i){
 }
 function lastWeight(id){
   for(const t of s.history){
-    const l=t.items.filter(i=>i.id===id).flatMap(i=>i.logs).findLast(l=>l.kg!=null)
-    if(l)return ' · Última carga '+number(l.kg)+' kg'
+    const i=t.items.findLast(i=>i.id===id&&i.logs.some(l=>l.kg!=null))
+    if(i)return ' · Última carga '+number(i.logs.findLast(l=>l.kg!=null).kg)+' kg'+(i.weight?.side?' por lado':'')
   }
   return ''
 }
@@ -220,18 +225,22 @@ function select(id,label,values,current,fn){
 }
 const seq=(n,start=1,step=1)=>Array.from({length:n},(_,k)=>start+k*step)
 const val=id=>$('#'+id).value
-const logtext=(l,i)=>number(l.value)+(i.unit==='s'?' s':' reps')+(l.kg===null?'':' · '+number(l.kg)+' kg')
+const logtext=(l,i)=>number(l.value)+(i.unit==='s'?' s':' reps')+(l.kg===null?'':' · '+number(l.kg)+' kg'+(i.weight?.side?' por lado':''))
 function details(i){
   const prev=i.logs.at(-1)
-  const kg=prev?.kg
-  dialog(exercise(i).name,hint(target(i)+lastWeight(i.id))+timerBar()+
-    `<div class="fields">${select('count',i.unit==='s'?'Segundos':'Repetições',seq(i.unit==='s'?600:100),prev?.value||i.min)}
-      ${select('kg','Carga (kg)',[['','Sem carga'],...seq(501,0)],kg==null?'':Math.floor(kg))}
+  const steps=i.pyramid?.kg.length||0,n=i.logs.length
+  const step=n<steps,first=n===steps
+  const kg=step?i.pyramid.kg[n]:first?i.weight?.min:prev?.kg
+  const count=step?i.pyramid.reps:first?i.min:prev?.value
+  dialog(exercise(i).name,hint('Meta · '+target(i)+lastWeight(i.id))+timerBar()+
+    (steps?hint(step?'Pirâmide · etapa '+(n+1)+' de '+steps:'Série '+(n-steps+1)+' após a pirâmide'):'')+
+    `<div class="fields">${select('count',i.unit==='s'?'Segundos':'Repetições',seq(i.unit==='s'?600:100),count)}
+      ${select('kg',i.weight?.side?'Carga por lado (kg)':'Carga (kg)',[['','Sem carga'],...seq(501,0)],kg==null?'':Math.floor(kg))}
       ${select('fraction','Fração (kg)',[0,.25,.5,.75].map(n=>[n,'+ '+number(n)]),kg==null?0:kg%1)}</div>`+
     actions(button('Descanso · '+i.rest+' s',async()=>{s.active.timer=Date.now()+1000*i.rest;await saveState();tick()},'btn','timer'),
       button('Registrar série',async()=>{
         i.logs.push({kg:val('kg')===''&&!+val('fraction')?null:+val('kg')+ +val('fraction'),value:+val('count')})
-        if(i.rest)s.active.timer=Date.now()+1000*i.rest
+        if(i.rest&&n+1>=steps)s.active.timer=Date.now()+1000*i.rest
         await saveState();render();details(i)
       },'primary','plus'))+
     i.logs.map((l,n)=>`<div class="between strip">Série ${n+1}<b>${logtext(l,i)}</b>${small('trash-2','Apagar série',async()=>{i.logs.splice(n,1);await saveState();render();details(i)})}</div>`).join('')+
@@ -251,10 +260,11 @@ function swap(i,n){
       i.id=e.id;await saveState();close();render()
     }
     dialog('Trocar por '+e.name+'?',hint('Confira a meta antes de treinar. A carga anterior não é transferida.')+
-      setupItem(i,async v=>{
+      setupItem(M.item(i.id,i.sets,i.min,i.max,i.rest,i.unit),async v=>{
         const both=val('scope')==='both'
+        clearExtras(i)
         Object.assign(i,v)
-        if(both)Object.assign(src.items[n],M.targets(i))
+        if(both)src.items[n]=M.targets(i)
         await apply(both)
       },select('scope','Aplicar em',permanent?[['once','Só hoje'],['both','Alterar a ficha']]:[['once','Só hoje']],'once')))
   }
@@ -320,8 +330,8 @@ function editor(){
     ${p.items.map((i,n)=>`<div class="editrow"><div class="row">${thumb(exercise(i))}<div class="grow"><b>${h(exercise(i).name)}</b><small>${target(i)} · ${i.rest} s de descanso</small></div></div>
     <div class="row">${n?small('arrow-up','Subir',()=>move(n,n-1)):''}${n<p.items.length-1?small('arrow-down','Descer',()=>move(n,n+1)):''}
     ${small('trash-2','Remover exercício',async()=>{p.items.splice(n,1);await redraw()})}
-    ${small('arrow-left-right','Trocar exercício',()=>picker('Trocar',M.library(s),async e=>{i.id=e.id;close();await redraw()}))}
-    ${button('Metas',()=>dialog(exercise(i).name,setupItem(i,async v=>{Object.assign(i,v);close();await redraw()})),'link','sliders-horizontal')}</div></div>`).join('')}
+    ${small('arrow-left-right','Trocar exercício',()=>picker('Trocar',M.library(s),async e=>{if(i.id!==e.id)clearExtras(i);i.id=e.id;close();await redraw()}))}
+    ${button('Metas',()=>dialog(exercise(i).name,setupItem(i,async v=>{clearExtras(i);Object.assign(i,v);close();await redraw()})),'link','sliders-horizontal')}</div></div>`).join('')}
     ${actions(button('Adicionar exercício',add,'btn','plus'))}</div>
     ${actions(button('Voltar',()=>go('Fichas')),button(d.mode==='replace'?'Revisar sequência':'Salvar ficha',saveDraft,'primary','check'))}</div>`
 }
@@ -337,10 +347,26 @@ function setupItem(i,apply,extra=''){
     ${select('sets','Séries',seq(12),i.sets)}
     ${select('unit','Medida',[['reps','Repetições'],['s','Segundos']],i.unit)}
     ${select('min','Mínimo',ns,i.min)}${select('max','Máximo',ns,i.max)}
-    ${select('rest','Descanso (s)',seq(41,0,15),i.rest)}${extra}</div>`+
+    ${select('rest','Descanso (s)',seq(41,0,15),i.rest)}${extra}</div>
+    <details ${i.weight||i.pyramid?'open':''}><summary>Carga e pirâmide (opcionais)</summary>
+    <div class="fields">
+    <label>Carga (kg)<input id="low" inputmode="decimal" value="${i.weight?.min??''}"></label>
+    <label>Até (kg)<input id="high" inputmode="decimal" value="${i.weight?.max!==i.weight?.min?i.weight.max:''}"></label>
+    ${select('side','Medida da carga',[['no','Em kg'],['yes','Por lado']],i.weight?.side?'yes':'no')}
+    ${select('stepReps','Reps por etapa',seq(100),i.pyramid?.reps||10)}</div>
+    <label>Cargas da pirâmide em kg, separadas por espaço<input id="steps" value="${i.pyramid?.kg.join(' ')||''}"></label></details>
+    <details><summary>Referência online</summary><label>Link do Instagram<input id="ref" type="url" value="${h(i.ref)}"></label></details>`+
     actions(button('Aplicar',async()=>{
       const v=M.item(i.id,+val('sets'),+val('min'),+val('max'),+val('rest'),val('unit'))
       if(v.max<v.min)return toast('O máximo deve ser igual ou maior que o mínimo.')
+      const kg=x=>Number(x.replace(',','.'))
+      const low=val('low').trim(),high=val('high').trim(),steps=val('steps').trim()
+      if(high&&!low)return toast('Informe também a carga mínima.')
+      if(low)v.weight={min:kg(low),max:kg(high||low),side:val('side')==='yes'}
+      if(steps)v.pyramid={reps:+val('stepReps'),kg:steps.split(/\s+/).map(kg)}
+      if(!M.validItem(v,new Set([i.id])))return toast('Confira a faixa de kg (0 a 500, a cada 0,25) e a pirâmide (2 a 15 cargas, em repetições).')
+      if(val('ref').trim())v.ref=val('ref').trim().split('?')[0].replace(/\/?$/,'/')
+      if(!M.validItem(v,new Set([i.id])))return toast('Use o link direto de uma publicação ou reel do Instagram.')
       await apply(v)
     },'primary'))
 }
@@ -487,7 +513,7 @@ function settings(){
   ${option('upload','Importar',received(),chooseFile)}
   ${option('database','Backup completo',s.backup?'Última exportação em '+date(s.backup):'Inclui vídeos próprios e rascunho.',()=>exportFile('backup'))}</div>
   ${hint('Limpar os dados do navegador pode apagar todos os registros. Guarde o backup em um local privado. Os arquivos exportados não são criptografados.')}
-  <details><summary>Créditos e versão</summary><p>Ritmo 1.5 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), DVIDS, CDC e animações do Ritmo. Créditos dos novos vídeos junto às demonstrações. Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
+  <details><summary>Créditos e versão</summary><p>Ritmo 1.6 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), DVIDS, CDC e animações do Ritmo. Créditos dos novos vídeos junto às demonstrações. Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
 }
 
 function exportsMenu(){
@@ -512,6 +538,7 @@ async function exportFile(type,plans=s.plans){
     file.data={plans,next:s.next,custom:s.custom.filter(e=>type==='registros'||ids.has(e.id)).map(e=>({...e,video:false})),history:[]}
     if(type==='registros')Object.assign(file.data,{history:s.history,prefs:s.prefs})
   }
+  if(M.detailed(file.data))file.version=2
   M.validate(file)
   const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}))
   const a=document.createElement('a')

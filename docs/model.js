@@ -21,7 +21,7 @@ export function initial(){
 export const library=s=>[...catalog,...s.custom]
 export const ex=(s,id)=>catalog.find(e=>e.id===id)||s.custom.find(e=>e.id===id)
 export const completed=t=>t.items.filter(i=>i.done).length
-export const estimate=p=>Math.max(5,5*Math.round(p.items.reduce((m,i)=>m+1.8+(i.sets*(i.unit==='s'?i.max:4*i.max)+(i.sets-1)*i.rest)/60,0)/5))
+export const estimate=p=>Math.max(5,5*Math.round(p.items.reduce((m,i)=>m+1.8+(i.sets*(i.unit==='s'?i.max:4*i.max)+(i.sets-1)*i.rest+(i.pyramid?4*i.pyramid.reps*i.pyramid.kg.length:0))/60,0)/5))
 export function start(s,p,extra){
   if(s.active)throw Error('Já existe um treino em andamento.')
   s.active={id:uid(),source:p.id,extra,title:p.title,start:Date.now(),timer:0,items:p.items.map((i,slot)=>({...targets(i),slot,original:i.id,done:false,logs:[]}))}
@@ -33,7 +33,14 @@ export function finish(s){
   if(!a.extra&&k>=0)s.next=s.plans[(k+1)%s.plans.length].id
   s.active=null
 }
-export const targets=i=>item(i.id,i.sets,i.min,i.max,i.rest,i.unit)
+const basic=i=>item(i.id,i.sets,i.min,i.max,i.rest,i.unit)
+export const targets=i=>({
+  ...basic(i),
+  ...(i.weight?{weight:{min:i.weight.min,max:i.weight.max,side:i.weight.side}}:{}),
+  ...(i.pyramid?{pyramid:{reps:i.pyramid.reps,kg:[...i.pyramid.kg]}}:{}),
+  ...(i.ref?{ref:i.ref}:{})
+})
+export const detailed=s=>[...s.plans,...s.history,...(s.draft?.plans||[]),...(s.active?[s.active]:[])].some(p=>p.items.some(i=>i.weight||i.pyramid||i.ref))
 export const allowed=(p,e)=>!p.avoid.includes(e.id)&&e.gear.every(g=>p.gear.includes(g))
 export function score(s,e){
   const p=s.prefs
@@ -81,7 +88,7 @@ export function aiSummary(s,adjust){
   return {
     modo:adjust?'ajustar':'novo',objetivo:p.goal,nivel:p.level,dias:p.days,minutos:p.minutes,prioridades:p.priority,
     permitidos:pool.map(e=>({id:e.id,grupo:e.group,favorito:p.likes.includes(e.id),video:!!e.video})),
-    fichas:adjust?s.plans.map(t=>t.items.filter(i=>ids.has(i.id)).map(targets)):[],
+    fichas:adjust?s.plans.map(t=>t.items.filter(i=>ids.has(i.id)).map(basic)):[],
     recentes:s.history.slice(0,10).map(t=>t.items.filter(i=>ids.has(i.id)).map(i=>({
       id:i.id,feito:i.done,trocou:i.id!==i.original,series:i.logs.map(l=>({kg:l.kg,valor:l.value,unidade:i.unit}))})))
   }
@@ -94,7 +101,7 @@ export function aiPlans(result,summary){
     for(const i of p.items){
       if(!validItem(i,ids)||i.sets>5||i.min<4||i.max>(i.unit==='s'?120:25)||i.rest<15||i.rest>180)throw Error('Exercício ou meta incompatível.')
     }
-    const t=plan([...new Set(p.items.map(i=>catalog.find(e=>e.id===i.id).group))].slice(0,2).join(' e '),p.items.map(targets))
+    const t=plan([...new Set(p.items.map(i=>catalog.find(e=>e.id===i.id).group))].slice(0,2).join(' e '),p.items.map(basic))
     if(estimate(t)>summary.minutos+5)throw Error('A sugestão ultrapassa o tempo disponível.')
     return t
   })
@@ -106,6 +113,11 @@ const key=v=>str(v)&&/^[a-z0-9-]+$/.test(v)
 const date=v=>num(v,0,8640000000000000)
 const unique=a=>new Set(a.map(e=>e.id)).size===a.length
 export function validItem(i,ids){
+  const kg=x=>Number.isFinite(x)&&x>=0&&x<=500&&Number.isInteger(x*4)
+  const {weight:w,pyramid:p,ref}=i
+  if(w!==undefined&&(!w||!kg(w.min)||!kg(w.max)||w.max<w.min||typeof w.side!=='boolean'))return false
+  if(p!==undefined&&(!p||i.unit!=='reps'||!num(p.reps,1,100)||!Array.isArray(p.kg)||p.kg.length<2||p.kg.length>15||!p.kg.every(kg)))return false
+  if(ref!==undefined&&(typeof ref!=='string'||!/^https:\/\/www\.instagram\.com\/(p|reel)\/[\w-]{1,32}\/$/.test(ref)))return false
   return ids.has(i.id)&&num(i.sets,1,12)&&['reps','s'].includes(i.unit)&&num(i.min,1,600)&&num(i.max,i.min,600)&&num(i.rest,0,600)
 }
 export function validate(file){
@@ -119,7 +131,7 @@ export function validate(file){
     }
   }
   plain(file)
-  check(file?.app==='ritmo'&&file.version===1&&['ficha','registros','backup'].includes(file.type))
+  check(file?.app==='ritmo'&&[1,2].includes(file.version)&&['ficha','registros','backup'].includes(file.type))
   const s=file.data
   check(Array.isArray(s.custom)&&unique(s.custom))
   for(const e of s.custom)check(key(e.id)&&e.id.startsWith('custom-')&&str(e.name)&&groups.includes(e.group)&&Array.isArray(e.gear)&&e.gear.every(g=>equipment.includes(g))&&typeof e.tip==='string'&&e.tip.length<=500&&typeof e.video==='boolean')

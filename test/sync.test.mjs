@@ -76,6 +76,20 @@ async function onlineStore(t){
   })
   return {pc:{...cfg,sha:'1',base:fresh()},get version(){return revision},get packed(){return atob(content)}}
 }
+test('Metas detalhadas sobrevivem à sincronização e à troca de senha',async t=>{
+  const store=await onlineStore(t),data=fresh()
+  const i=data.plans[0].items[0]
+  i.weight={min:2,max:4,side:true}
+  i.pyramid={reps:5,kg:[1,2,1]}
+  i.ref='https://www.instagram.com/p/example/'
+  const {config}=await S.exchange(store.pc,data,()=>true)
+  assert.equal(JSON.parse(store.packed).version,3)
+  assert.deepEqual((await S.remote(store.pc)).data,data)
+  await S.changePassword(config,'novaSenha123',()=>true)
+  assert.deepEqual((await S.remote(store.pc)).data,data)
+  i.ref='javascript:alert(1)'
+  await assert.rejects(S.seal(data,key))
+})
 test('Troca sem senha antiga. Aparelhos antigos e novos sobrevivem a múltiplas trocas',async t=>{
   const store=await onlineStore(t),original=store.pc
   const oldInvite=await S.invite(original)

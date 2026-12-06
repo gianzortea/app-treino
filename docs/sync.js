@@ -1,4 +1,4 @@
-import {initial,validate,targets} from './model.js'
+import {initial,validate,targets,detailed} from './model.js'
 
 export const repo='gianzortea/app-treino-dados'
 const repoId=1486176855
@@ -117,7 +117,7 @@ async function transform(bytes,stream){
 // Only devices with a saved baseline take the migration path from V1. Once
 // enrolled, each device keeps its own encrypted copy (slot) in IndexedDB.
 const slotDomain=encoder.encode('ritmo/device-key/2/'+repoId)
-const dataDomain=ring=>ring?encoder.encode('ritmo/sync/2/'+repoId+'/'+JSON.stringify(ring)):domain
+const dataDomain=(ring,version)=>version===1?domain:encoder.encode('ritmo/sync/'+version+'/'+repoId+'/'+JSON.stringify(ring??null))
 const importDataKey=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt'])
 async function protectKey(raw,key){
   const iv=crypto.getRandomValues(new Uint8Array(12))
@@ -133,18 +133,21 @@ async function openKey(slot,key){
 }
 export async function seal(data,key,ring){
   const iv=crypto.getRandomValues(new Uint8Array(12))
-  const plain=encoder.encode(JSON.stringify(checked(data)))
+  const normalized=checked(data)
+  // Older clients discard new targets. Block their writes before normalization.
+  const version=detailed(normalized)?3:ring?2:1
+  const plain=encoder.encode(JSON.stringify(normalized))
   const bytes=await transform(plain,new CompressionStream('gzip'))
-  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:dataDomain(ring)},key,bytes)
-  const packed=JSON.stringify({version:ring?2:1,ring,iv:b64(iv),cipher:b64(new Uint8Array(cipher))})
+  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:dataDomain(ring,version)},key,bytes)
+  const packed=JSON.stringify({version,ring,iv:b64(iv),cipher:b64(new Uint8Array(cipher))})
   if(packed.length>LIMIT)throw Error('O arquivo ultrapassou o limite de sincronização. Use o backup local.')
   return packed
 }
 export async function unseal(packed,key){
   const doc=JSON.parse(packed)
-  if(doc.version!==(doc.ring?2:1))throw Error('Versão de dados desconhecida. Atualize o app.')
+  if(doc.version!==3&&doc.version!==(doc.ring?2:1))throw Error('Versão de dados desconhecida. Atualize o app.')
   let bytes
-  try{bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(doc.iv),additionalData:dataDomain(doc.ring)},key,decode(doc.cipher))}
+  try{bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(doc.iv),additionalData:dataDomain(doc.ring,doc.version)},key,decode(doc.cipher))}
   catch{throw Error('Senha incorreta ou dados danificados. Nenhuma alteração foi aplicada.')}
   return checked(JSON.parse(utf8.decode(await transform(bytes,new DecompressionStream('gzip')))))
 }
@@ -234,11 +237,11 @@ export async function remote(cfg){
   }
   if(file.type!=='file'||!file.sha||file.size>LIMIT||file.encoding!=='base64')throw Error('Arquivo remoto inválido.')
   const packed=atob(file.content),{version,ring}=JSON.parse(packed)
-  if(version===1&&!ring&&!cfg.slot){
+  if([1,3].includes(version)&&!ring&&!cfg.slot){
     const data=cfg.base&&cfg.sha===file.sha?cfg.base:await unseal(packed,cfg.key)
     return {sha:file.sha,data}
   }
-  if(version!==2||!ring?.current||!ring?.legacy)throw Error('Versão de dados incompatível. Nenhum dado foi alterado.')
+  if(![2,3].includes(version)||!ring?.current||!ring?.legacy)throw Error('Versão de dados incompatível. Nenhum dado foi alterado.')
   const slot=cfg.slot||(cfg.base?ring.legacy:ring.current)
   const dataKey=await importDataKey(await openKey(slot,cfg.key))
   const data=await unseal(packed,dataKey)
