@@ -110,7 +110,7 @@ const server=createServer(async(req,res)=>{
       for await(const part of req){data+=part;if(data.length>75000)return reply(413,{error:'Resumo grande demais.'})}
       return reply(200,await api(path.slice(4),JSON.parse(data)))
     }
-    if(!['GET','HEAD'].includes(req.method)||!(Object.hasOwn(assets,path)||path==='sw.js'||path==='assets.js'))return reply(404,{})
+    if(!['GET','HEAD'].includes(req.method)||!(Object.hasOwn(assets,path)||['sw.js','assets.js','atualizar.html'].includes(path)))return reply(404,{})
     reply(200,await readFile(new URL(path,root)),types[extname(path)])
   }catch(e){reply(400,{error:e instanceof PublicError?e.message:'Não foi possível concluir. Confira a conexão e a configuração local.'})}
 })

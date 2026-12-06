@@ -8,7 +8,9 @@ App pessoal de musculação em português, para Android e PC. HTML, CSS e módul
 
 No Android, abra [Ritmo](https://gianzortea.github.io/app-treino/) no Chrome. Espere **Pronto para usar offline** e use o menu ⋮ → Adicionar à tela inicial. Se o download for interrompido, acesse Ajustes → Instalação e uso offline → Verificar arquivos.
 
-Desde a versão 1.5, o Ritmo procura versões novas ao abrir, ao voltar à tela, ao reconectar e a cada dois minutos enquanto visível. Depois do download verificado, aparece **Nova versão disponível** com **Atualizar** e **Depois**. O aviso aguarda a saída da tela do treino ou do editor. Para retomar, use **Ajustes → Procurar atualização**. O app também aplica a versão baixada ao fechar todas as janelas e reabrir. Esse último passo é necessário para migrar de uma versão anterior à 1.5. O aviso independe da sincronização de dados.
+Desde a versão 1.5, o Ritmo procura versões novas ao abrir, ao voltar à tela, ao reconectar e a cada dois minutos enquanto visível. Depois do download verificado, aparece **Nova versão disponível** com **Atualizar** e **Depois**. O aviso aguarda a saída da tela do treino ou do editor. Para retomar, use **Ajustes → Procurar atualização**. O app também aplica a versão baixada ao fechar todas as janelas e reabrir. O aviso independe da sincronização de dados.
+
+Se uma versão antiga pedir atualização ao sincronizar ou ler o QR, abra [Atualizar o Ritmo](https://gianzortea.github.io/app-treino/atualizar.html) com internet no mesmo navegador da instalação. Para a instalação local, use [Atualizar no localhost](http://localhost:8787/atualizar.html). Aguarde a confirmação e toque em **Abrir Ritmo atualizado**. Só é preciso gerar um novo convite se o celular estiver desconectado.
 
 No Windows, com Node.js 24, abra **Iniciar.cmd**. O navegador abre em [localhost](http://localhost:8787). Mantenha a janela de comando aberta para usar OpenRouter. Em outros sistemas use `node server.mjs`. A versão publicada e localhost guardam dados separados, mesmo no mesmo PC.
 

@@ -1,6 +1,7 @@
 import {readdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
-const files=readdirSync('docs',{recursive:true,withFileTypes:true}).filter(x=>x.isFile()&&!['.nojekyll','assets.js','sw.js'].includes(x.name))
+// Keep the recovery URL outside every offline bundle, even on future releases.
+const files=readdirSync('docs',{recursive:true,withFileTypes:true}).filter(x=>x.isFile()&&!['.nojekyll','assets.js','sw.js','atualizar.html'].includes(x.name))
 const paths=files.map(x=>(x.parentPath+'/'+x.name).replaceAll('\\','/').slice(5)).sort()
 const hashes=Object.fromEntries(paths.map(p=>[p,createHash('sha256').update(readFileSync('docs/'+p)).digest('hex')]))
 const content='export const assets = '+JSON.stringify(hashes,null,2)+'\n'
