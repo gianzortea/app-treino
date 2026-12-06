@@ -4,6 +4,8 @@ App pessoal de musculação em português, para Android e PC. HTML, CSS e módul
 
 ## Instalação
 
+![QR code para abrir o Ritmo no celular](Instalar.png)
+
 No Android, abra [Ritmo](https://gianzortea.github.io/app-treino/) no Chrome. Espere **Pronto para usar offline** e use o menu ⋮ → Adicionar à tela inicial. Se o download for interrompido, acesse Ajustes → Instalação e uso offline → Verificar arquivos. Feche todas as janelas e reabra para ativar atualizações.
 
 No Windows, com Node.js 24, abra **Iniciar.cmd**. O navegador abre em [localhost](http://localhost:8787). Mantenha a janela de comando aberta para usar OpenRouter. Em outros sistemas use `node server.mjs`. A versão publicada e localhost guardam dados separados, mesmo no mesmo PC.
@@ -26,7 +28,7 @@ Os arquivos não são criptografados. Guarde backups frequentes em local privado
 
 ## OpenRouter no PC
 
-Em Ajustes → OpenRouter, informe uma chave com limite de gastos ou configure a variável de ambiente `OPENROUTER_API_KEY` antes de iniciar. A chave inserida no app fica em arquivo local, sem criptografia, em `%LOCALAPPDATA%\Ritmo\openrouter.key` no Windows. Nunca salve a chave no repositório. O app não inclui a chave em backups. A variável de ambiente tem prioridade.
+Em Ajustes → OpenRouter, informe uma chave com limite de gastos ou configure a variável de ambiente `OPENROUTER_API_KEY` antes de iniciar. No Windows, a chave inserida no app é criptografada para o usuário atual pela DPAPI do sistema, em `%LOCALAPPDATA%\Ritmo\openrouter.dpapi`. Nos outros sistemas, prefira a variável de ambiente, pois o arquivo local é protegido apenas pelas permissões do usuário. Nunca salve a chave no repositório. O app não inclui a chave em backups. A variável de ambiente tem prioridade.
 
 O serviço aceita chamadas apenas do endereço local. Escolha um modelo que ofereça saídas estruturadas. Cada geração requer confirmação do resumo enviado. O provedor pode cobrar e processa os dados exibidos. Exercícios próprios e nomes pessoais ficam fora da solicitação. Sem chave, rede ou resposta válida, use as sugestões locais.
 

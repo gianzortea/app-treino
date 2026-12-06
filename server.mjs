@@ -10,15 +10,43 @@ import {catalog} from './docs/catalog.js'
 const port=Number(process.env.PORT||8787)
 const origin='http://localhost:'+port
 const dir=join(process.env.LOCALAPPDATA||join(homedir(),'.config'),'Ritmo')
-const keyPath=join(dir,'openrouter.key')
+const windows=process.platform==='win32'
+const keyPath=join(dir,windows?'openrouter.dpapi':'openrouter.key')
 const root=new URL('./docs/',import.meta.url)
 const types={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.mp4':'video/mp4','.webp':'image/webp','.png':'image/png','.woff2':'font/woff2','.txt':'text/plain'}
 let running=false,models=[]
 
 class PublicError extends Error{}
+// Use Windows user-scoped encryption without a dependency or a second stored key.
+// Only the fixed script appears in process arguments. The secret travels via stdin.
+async function protect(value,encrypt){
+  if(!windows)return value
+  const script=[
+    "$ErrorActionPreference='Stop'",
+    "Add-Type -AssemblyName System.Security",
+    "$inputBytes=[Convert]::FromBase64String([Console]::In.ReadToEnd())",
+    "$outputBytes=[Security.Cryptography.ProtectedData]::"+(encrypt?'Protect':'Unprotect')+"($inputBytes,$null,'CurrentUser')",
+    "[Console]::Write([Convert]::ToBase64String($outputBytes))"
+  ].join(';')
+  const exe=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+  return new Promise((resolve,reject)=>{
+    const child=spawn(exe,['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:10000})
+    let result=''
+    const fail=()=>reject(new PublicError('Falha na proteção de chave do Windows. Use OPENROUTER_API_KEY.'))
+    child.on('error',fail)
+    child.stdin.on('error',fail)
+    child.stdout.on('data',chunk=>result+=chunk)
+    child.stderr.resume()
+    child.on('close',code=>{
+      if(code!==0||!result)return fail()
+      resolve(encrypt?result:Buffer.from(result,'base64').toString('utf8'))
+    })
+    child.stdin.end(encrypt?Buffer.from(value).toString('base64'):value)
+  })
+}
 async function getKey(){
   if(process.env.OPENROUTER_API_KEY)return process.env.OPENROUTER_API_KEY
-  try{return (await readFile(keyPath,'utf8')).trim()}catch(e){if(e.code==='ENOENT')return '';throw e}
+  try{return await protect((await readFile(keyPath,'utf8')).trim(),false)}catch(e){if(e.code==='ENOENT')return '';throw e}
 }
 async function api(path,body){
   if(path==='key'){
@@ -26,7 +54,7 @@ async function api(path,body){
     if(body.key===null){await rm(keyPath,{force:true});return {}}
     if(typeof body.key!=='string'||!/^sk-or-[\w-]{16,240}$/.test(body.key))throw new PublicError('Confira o formato da chave OpenRouter.')
     await mkdir(dir,{recursive:true,mode:0o700})
-    await writeFile(keyPath,body.key,{mode:0o600})
+    await writeFile(keyPath,await protect(body.key,true),{mode:0o600})
     return {}
   }
   const key=await getKey()
