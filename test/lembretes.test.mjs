@@ -28,13 +28,18 @@ test('Envio autenticado, edição, cancelamento e endpoint expirado',async t=>{
   assert.equal((await call('save',p)).status,200)
   let count=0,status=503
   t.mock.method(globalThis,'fetch',async(u,o)=>{
-    count++;assert.equal(u,p.endpoint);assert.match(o.headers.Authorization,/^vapid t=/);assert.equal(o.redirect,'error')
+    count++;assert.equal(u,p.endpoint);assert.match(o.headers.Authorization,/^vapid t=/);assert.equal(o.redirect,'manual')
     return new Response(null,{status})
   })
   await call('tick');status=201;await call('tick');await call('tick')
   assert.equal(count,2)
+  status=411
+  const refused=await call('test')
+  assert.equal(refused.status,502)
+  assert.match((await refused.json()).error,/HTTP 411/)
+  assert.equal((await (await call('status')).json()).plan.time,'18:07')
   await call('save',{...p,time:'19:00'});await call('tick')
-  assert.equal(count,2)
+  assert.equal(count,3)
   await call('off');assert.equal((await (await call('status')).json()).plan,null)
   await call('save',p);status=410;await call('tick')
   assert.equal((await (await call('status')).json()).plan,null)

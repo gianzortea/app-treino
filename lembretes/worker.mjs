@@ -37,7 +37,9 @@ export async function sendPush(endpoint,keys){
   const token=encode({alg:'ES256',typ:'JWT'})+'.'+encode({aud:new URL(endpoint).origin,exp:Math.floor(Date.now()/1000)+1800,sub:'https://gianzortea.github.io/app-treino/'})
   const key=await crypto.subtle.importKey('jwk',keys.privateKey,{name:'ECDSA',namedCurve:'P-256'},false,['sign'])
   const sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,new TextEncoder().encode(token))
-  const response=await fetch(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),headers:{
+  // With this Workers compatibility date, manual returns a redirect without
+  // forwarding the signed request. The caller treats every 3xx as a failure.
+  const response=await fetch(endpoint,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),headers:{
     Authorization:'vapid t='+token+'.'+base64url(sig)+', k='+keys.publicKey,
     TTL:'600',Urgency:'normal',Topic:'ritmo-treino'
   }})
@@ -86,9 +88,17 @@ export class Agenda {
       }
       if(path==='/test'&&old){
         if(Date.now()-(old.tested||0)<30000)return reply({error:'Aguarde 30 segundos para testar novamente.'},429)
-        const status=await sendPush(old.endpoint,await this.keys()).catch(()=>503)
+        let status
+        try{status=await sendPush(old.endpoint,await this.keys())}
+        catch(error){
+          const message=['AbortError','TimeoutError'].includes(error.name)?'O envio demorou demais. Tente novamente.':'Falha ao conectar ou assinar o envio. Tente novamente.'
+          return reply({error:message},503)
+        }
         if(status===404||status===410){await this.store.delete(id);return reply({error:'Permissão expirada. Ative os lembretes novamente.'},410)}
-        if(status<200||status>=300)return reply({error:'O serviço de notificações não aceitou o teste.'},502)
+        if(status<200||status>=300){
+          const reasons={400:'O provedor recusou o formato do envio.',401:'O provedor recusou a autenticação do envio.',403:'O provedor recusou a credencial desta inscrição.',411:'O provedor exige o tamanho do envio.',413:'O provedor recusou o tamanho do envio.',429:'O provedor limitou os envios. Aguarde e tente novamente.'}
+          return reply({error:(reasons[status]||'O provedor recusou o envio.')+' (HTTP '+status+')'},502)
+        }
         await this.store.put(id,{...old,tested:Date.now()})
         return reply({ok:true})
       }
