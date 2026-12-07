@@ -1,0 +1,11 @@
+{
+  "name": "ritmo-lembretes",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "triggers": { "crons": ["* * * * *"] },
+  "durable_objects": { "bindings": [{ "name": "AGENDA", "class_name": "Agenda" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Agenda"] }]
+}

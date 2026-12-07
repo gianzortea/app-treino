@@ -227,9 +227,20 @@ async function call(cfg,route,body,missing=false){
   return res.json()
 }
 export class Retry extends Error{}
-export async function remote(cfg){
+async function privateRepository(cfg){
   const meta=await call(cfg,'')
   if(meta.private!==true||meta.id!==repoId||meta.default_branch!=='main')throw Error('Sincronização bloqueada. Confira o repositório privado e a branch main.')
+}
+export async function reminderService(cfg){
+  await privateRepository(cfg)
+  const file=await call(cfg,'/contents/ritmo-lembretes.json?ref=main',undefined,true)
+  if(!file)throw Error('O serviço de lembretes ainda precisa ser ativado pelo PC.')
+  const config=JSON.parse(atob(file.content))
+  if(!/^https:\/\/ritmo-lembretes\.[a-z0-9-]+\.workers\.dev$/.test(config.url)||!/^[a-f0-9]{64}$/.test(config.secret))throw Error('Configuração do serviço de lembretes inválida.')
+  return config
+}
+export async function remote(cfg){
+  await privateRepository(cfg)
   const file=await call(cfg,path+'?ref=main',undefined,true)
   if(!file){
     if(cfg.base||cfg.paired)throw Error('O arquivo remoto desapareceu. A sincronização foi suspensa.')

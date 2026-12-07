@@ -14,6 +14,14 @@ Se uma versão antiga pedir atualização ao sincronizar ou ler o QR, abra [Atua
 
 No Windows, com Node.js 24, abra **Iniciar.cmd**. O navegador abre em [localhost](http://localhost:8787). Mantenha a janela de comando aberta para usar OpenRouter. Em outros sistemas use `node server.mjs`. A versão publicada e localhost guardam dados separados, mesmo no mesmo PC.
 
+### Lembretes no Android
+
+Na primeira configuração, execute **Ativar lembretes.cmd** no PC com Node.js e GitHub CLI conectada ao repositório privado de dados. Autorize o utilitário oficial da Cloudflare na conta do plano Workers Free. O instalador publica o Worker e configura o acesso da família no repositório privado. Nas contas novas, pode ser preciso escolher um subdomínio gratuito em Workers & Pages e repetir a ativação.
+
+No celular sincronizado, abra **Ajustes → Lembretes de treino**, marque os dias, escolha o horário e toque em **Ativar lembrete**. Permita as notificações e use **Enviar teste**. Cada aparelho tem sua própria agenda. O horário segue o fuso mostrado ao salvar. **Desativar** cancela a agenda desse aparelho.
+
+O serviço verifica a agenda a cada minuto, guarda o destino de Web Push e envia um aviso genérico. A entrega depende da internet e das permissões do Android. O aparelho pode receber o aviso com o Ritmo fechado e o PC desligado. Consulte os [limites gratuitos da Cloudflare](https://developers.cloudflare.com/durable-objects/platform/pricing/).
+
 ### Vídeos do Instagram em exercícios próprios
 
 Desde a versão 1.7, toque no exercício sem vídeo em **Hoje** ou **Exercícios** e escolha **Importar do Instagram**. Se a ficha tiver uma referência, use **Abrir no Instagram**. Quando o Instagram oferecer **Compartilhar → Baixar**, salve o vídeo e volte ao Ritmo. Toque em **Selecionar vídeo**, confira a prévia e escolha **Salvar offline**. Importe somente arquivos que você tem permissão de usar. O Ritmo não baixa vídeos diretamente de links.

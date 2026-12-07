@@ -3,6 +3,7 @@ import {database,read,save} from './db.js'
 import {icons} from './icons.js'
 import * as Sync from './sync.js'
 import * as QR from './qr.js'
+import {loadReminder} from './reminders.js'
 import {videoCredit} from './credits.js'
 
 const $=s=>document.querySelector(s)
@@ -571,6 +572,7 @@ function settings(){
   ${option('smartphone','Instalação e uso offline',offline,offlineInfo)}
   ${option('refresh-cw','Procurar atualização','Verificar se há uma nova versão do Ritmo.',()=>{checkVersion(true)})}
   ${option('cloud','Sincronização online','Conectar aparelhos e sincronizar fichas e histórico.',syncPanel)}
+  ${option('calendar-days','Lembretes de treino','Dias e horário para receber uma notificação neste aparelho.',reminderPanel)}
   ${option('sliders-horizontal','Preferências','Equipamentos, objetivos e exclusões.',()=>go('Preferências'))}
   ${option('sparkles','OpenRouter','Sugestão com IA no computador.',()=>aiDialog())}</div>
   <h2>Arquivos e backup</h2><div class="panel pad">
@@ -578,7 +580,31 @@ function settings(){
   ${option('upload','Importar',received(),chooseFile)}
   ${option('database','Backup completo',s.backup?'Última exportação em '+date(s.backup):'Inclui vídeos próprios e rascunho.',()=>exportFile('backup'))}</div>
   ${hint('Limpar os dados do navegador pode apagar todos os registros. Guarde o backup em um local privado. Os arquivos exportados não são criptografados.')}
-  <details><summary>Créditos e versão</summary><p>Ritmo 1.7 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), DVIDS, CDC e animações do Ritmo. Créditos dos novos vídeos junto às demonstrações. Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
+  <details><summary>Créditos e versão</summary><p>Ritmo 1.8 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), DVIDS, CDC e animações do Ritmo. Créditos dos novos vídeos junto às demonstrações. Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
+}
+
+async function reminderPanel(){
+  const title='Lembretes de treino'
+  dialog(title,hint('Consultando este aparelho…'))
+  const marker=$('#dialog-title')
+  let service
+  try{service=await loadReminder(db,syncConfig)}
+  catch(error){if(marker.isConnected)dialog(title,hint(error.message)+actions(button('Tentar novamente',reminderPanel)));return}
+  if(!marker.isConnected)return
+  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
+  const p=service.plan||{days:[],time:'18:00',zone}
+  const labels=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb']
+  dialog(title,hint(service.active?'Lembrete ativo neste aparelho.':'Escolha quando receber o aviso Hora do treino.')+
+    '<fieldset class="reminderDays"><legend>Dias da semana</legend>'+[1,2,3,4,5,6,0].map(d=>
+      `<label><input type="checkbox" name="reminderDay" value="${d}" ${p.days.includes(d)?'checked':''}>${labels[d]}</label>`).join('')+'</fieldset>'+
+    `<label>Horário<input type="time" id="reminderTime" value="${h(p.time)}" required></label>`+
+    hint('Fuso ao salvar: '+zone+(p.zone!==zone?' · Agendamento atual: '+p.zone:''))+
+    actions(button(service.active?'Salvar alterações':'Ativar lembrete',async()=>{
+      const days=[...modal.querySelectorAll('[name="reminderDay"]:checked')].map(input=>Number(input.value))
+      await service.save(days,val('reminderTime'),zone)
+      await reminderPanel();toast('Dias e horário salvos.')
+    },'primary'),service.active?button('Enviar teste',async()=>{await service.test();toast('Teste enviado ao serviço de notificações.')}):'',
+    service.plan?button('Desativar',async()=>{await service.off();close();toast('Lembrete desativado neste aparelho.')}):''))
 }
 
 function exportsMenu(){
@@ -1137,5 +1163,6 @@ try{
   if(!s){s=M.initial();await save(db,s)}
   resetSync(await read(db,'data','sync'))
   render();setupOffline();watchSync()
+  navigator.serviceWorker?.addEventListener('message',event=>{if(event.data==='abrir-hoje')go('Hoje')})
   if((s.history.length||s.custom.length||s.plans.some(p=>!p.example))&&Date.now()-s.backup>7*86400000)toast('Lembrete: exporte um backup em Ajustes.')
 }catch(e){root.textContent='Não foi possível abrir os dados locais. Verifique o armazenamento do navegador e reabra o app. '+e.message}

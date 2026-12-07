@@ -242,3 +242,7 @@ main{padding-inline:11px}
 .between h2{font-size:17px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.reminderDays{display:flex;flex-wrap:wrap;gap:.5rem;border:0;padding:0;margin:1rem 0}
+.reminderDays legend{margin-bottom:.4rem}
+.reminderDays label{display:inline-flex;align-items:center;gap:.4rem;padding:.55rem;border:1px solid var(--line);border-radius:.5rem;cursor:pointer}
+.reminderDays input{width:auto;margin:0;accent-color:#ba391f}

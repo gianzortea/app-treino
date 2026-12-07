@@ -1,9 +1,25 @@
-// Ritmo 1.7. The worker only handles bundled assets, never authenticated API requests.
+// Ritmo 1.8. Fetch interception is limited to bundled assets.
 import {database,read,write} from './db.js'
 import {assets} from './assets.js'
 
 const db=database('offline',['files'])
 const root=self.registration.scope
+self.addEventListener('push',event=>{
+  event.waitUntil(self.registration.showNotification('Hora do treino',{
+    body:'Toque para abrir o treino de hoje no Ritmo.',
+    icon:new URL('icon-192.png',root).href,tag:'ritmo-lembrete'
+  }))
+})
+self.addEventListener('notificationclick',event=>{
+  event.notification.close()
+  event.waitUntil((async()=>{
+    const windows=await self.clients.matchAll({type:'window'})
+    const app=windows.find(client=>[root,new URL('index.html',root).href].includes(client.url.split(/[?#]/)[0]))
+    if(!app)return self.clients.openWindow(root)
+    await app.focus()
+    app.postMessage('abrir-hoje')
+  })())
+})
 const urls=new Map(Object.entries(assets).map(([path,hash])=>[new URL(path,root).href,hash]))
 urls.set(root,assets['index.html'])
 
