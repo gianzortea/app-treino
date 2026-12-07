@@ -148,10 +148,14 @@ function previewRow(i,n){
   return button(`<span class="rownum">${i.done?icon('check'):String(n+1).padStart(2,'0')}</span>${thumb(e)}<span class="grow"><b>${h(e.name)}</b><small>${target(i)} · ${i.rest} s de descanso</small></span><span class="rounded">${icon(e.video?'play':'info')}</span>`,()=>movement(e,i),'preview')
 }
 async function movement(e,i){
-  dialog(e.name,`<p>${meta(e)}</p>${e.video?'<video playsinline muted loop controls></video>':hint('Sem demonstração') }
+  const personal=e.id.startsWith('custom-')
+  dialog(e.name,`<p>${meta(e)}</p>${e.video?'<video playsinline muted loop controls></video>':hint('Sem vídeo neste aparelho.') }
+    ${personal&&!e.video?actions(button('Importar do Instagram',()=>importVideo(e,i),'primary','download')):''}
     ${e.video?actions(button('0,5×',()=>{$('video').playbackRate=.5}),button('1×',()=>{$('video').playbackRate=1}),button('Tela cheia',()=>$('video').requestFullscreen(),'btn','expand')):''}
     ${i?hint(target(i)+' · '+i.rest+' s de descanso'+lastWeight(e.id)):''}<p class="tip">${h(e.tip)}</p>
-    ${i?.ref?`<p><a href="${h(i.ref)}" target="_blank" rel="noopener noreferrer">Ver referência no Instagram (online) ↗</a></p>`:''}${videoCredit(e.id)}`,true)
+    ${instagramLinks(e,i)}${videoCredit(e.id)}
+    ${personal&&e.video?actions(button('Trocar vídeo',()=>importVideo(e,i)),button('Salvar uma cópia',()=>copyVideo(e),'btn','download'),
+      button('Remover vídeo',()=>confirmAction('Remover vídeo?', 'Apenas o vídeo deste aparelho será apagado. A ficha, a referência e o histórico serão mantidos.', 'Remover vídeo',()=>setVideo(e,i,null)),'link')):''}`,true)
   if(!e.video)return
   const el=$('video')
   el.onerror=()=>toast('Não foi possível reproduzir este vídeo. Confira o download.')
@@ -159,6 +163,73 @@ async function movement(e,i){
   if(!$('video')||!el.isConnected)return
   el.src=mediaURL=URL.createObjectURL(blob)
   if(!matchMedia('(prefers-reduced-motion: reduce)').matches) el.play().catch(()=>{})
+}
+function instagramLinks(e,i){
+  const refs=i?.ref?[i.ref]:[...new Set(s.plans.flatMap(p=>p.items.filter(row=>row.id===e.id&&row.ref).map(row=>row.ref)))]
+  return refs.map((ref,n)=>`<p><a href="${h(ref)}" target="_blank" rel="noopener noreferrer">Abrir no Instagram${refs.length>1?' · '+(n+1):''} ↗</a></p>`).join('')
+}
+async function videoBlob(file,id){
+  if(!file.size||file.size>20e6||!['video/mp4','video/webm'].includes(file.type))
+    throw Error('Selecione um vídeo MP4 ou WebM de até 20 MB.')
+  let total=file.size
+  for(const k of await read(db,'videos',null,true))if(k!==id)total+=(await read(db,'videos',k)).size
+  if(total>80e6)throw Error('Limite de 80 MB por aparelho. Remova outro vídeo pessoal ou escolha um arquivo menor.')
+  return new Blob([await file.arrayBuffer()],{type:file.type})
+}
+async function setVideo(e,i,blob){
+  const local=s.custom.find(x=>x.id===e.id)
+  if(!local)throw Error('Reabra o exercício para atualizar o vídeo.')
+  local.video=!!blob
+  await saveState([[e.id,blob]])
+  render()
+  await movement(local,i)
+  toast(blob?'Vídeo salvo para uso offline neste aparelho.':'Vídeo removido deste aparelho.')
+}
+async function copyVideo(e){
+  const blob=await read(db,'videos',e.id)
+  if(!blob)throw Error('Vídeo indisponível. Importe novamente.')
+  const a=document.createElement('a')
+  a.download=e.name.replace(/[^\p{L}\d -]/gu,'')+(blob.type==='video/mp4'?'.mp4':'.webm')
+  a.href=URL.createObjectURL(blob)
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+function importVideo(e,i){
+  const links=instagramLinks(e,i)
+  dialog('Importar do Instagram',`<p><b>${h(e.name)}</b></p>
+    <p>1. No Instagram, abra o vídeo e toque em <b>Compartilhar → Baixar</b>, se disponível.</p>
+    ${links}
+    <p>2. Volte aqui e selecione o vídeo da galeria ou da pasta Downloads.</p>
+    <input id="clip" type="file" accept="video/mp4,video/webm" hidden>
+    ${actions(button('Selecionar vídeo',()=>$('#clip').click(),'primary','upload'))}
+    ${hint('MP4 ou WebM de até 20 MB. O vídeo fica só neste aparelho e entra no backup completo.')}
+    <details><summary>Não aparece Baixar?</summary>
+    <p>Salvar no Instagram guarda um favorito. Para assistir offline, peça o arquivo ao autor ou use uma gravação própria. Importe apenas vídeos que você pode usar.</p></details>`)
+  const input=$('#clip')
+  input.onchange=()=>run(async()=>{
+    const file=input.files[0]
+    if(!file)return
+    input.value=''
+    const blob=await videoBlob(file,e.id)
+    if(!input.isConnected)return
+    dialog('Conferir movimento',`<p><b>${h(e.name)}</b></p>
+      <video controls muted playsinline preload="auto"></video>
+      <p id="clipStatus" role="status">Aperte play para conferir a demonstração.</p>
+      ${actions(button('Escolher outro',()=>importVideo(e,i)),
+        button(e.video?'Substituir vídeo':'Salvar offline',()=>setVideo(e,i,blob),'primary','check','id="saveClip" disabled'))}`)
+    const video=$('video'),save=$('#saveClip'),status=$('#clipStatus')
+    const error=()=>{
+      save.disabled=true
+      status.textContent='O navegador não conseguiu abrir o vídeo. Tente outro arquivo, de preferência MP4 com vídeo H.264.'
+    }
+    video.onerror=error
+    video.onloadeddata=()=>{
+      if(!video.videoWidth||!video.videoHeight)return error()
+      save.disabled=false
+      status.textContent=e.video?'Ao confirmar, você substitui o vídeo deste exercício só neste aparelho.':'Confira se o movimento corresponde ao exercício antes de salvar.'
+    }
+    video.src=mediaURL=URL.createObjectURL(blob)
+  })
 }
 function lastWeight(id){
   for(const t of s.history){
@@ -416,7 +487,7 @@ function picker(t,list,pick){
 function library(){
   const all=M.library(s)
   return head('Exercícios',all.length+' exercícios · '+all.filter(e=>e.video).length+' com vídeo',button('Cadastrar',()=>custom(),'primary','plus'))+
-    searchable([...s.custom,...all.filter(e=>!e.id.startsWith('custom-'))],e=>e.id.startsWith('custom-')?dialog(e.name,actions(button('Ver exercício',()=>movement(e)),button('Vídeo e instruções',()=>custom(e),'btn','pencil'))):movement(e))
+    searchable([...s.custom,...all.filter(e=>!e.id.startsWith('custom-'))],e=>e.id.startsWith('custom-')?dialog(e.name,actions(button('Ver exercício',()=>movement(e)),button('Importar do Instagram',()=>importVideo(e),'btn','download'),button('Vídeo e instruções',()=>custom(e),'btn','pencil'))):movement(e))
 }
 function custom(old){
   dialog(old?'Atualizar demonstração':'Exercício próprio',`<label>Nome<input id="customName" maxlength="80" value="${h(old?.name)}" ${old?'disabled':''}></label>
@@ -426,18 +497,12 @@ function custom(old){
     actions(button('Salvar exercício',async()=>{
       const name=val('customName').trim(),file=$('#videoFile').files[0]
       if(!name)return toast('Informe o nome do exercício.')
-      if(file&&(!['video/mp4','video/webm'].includes(file.type)||file.size>20e6||!file.size))return toast('Selecione MP4 ou WebM de até 20 MB.')
       const e=old||{id:'custom-'+M.uid(),name,group:val('muscle'),gear:val('equipment')==='Peso corporal'?[]:[val('equipment')],video:false}
-      e.tip=val('tip').trim()
-      if(file){
-        const keys=await read(db,'videos',null,true)
-        let total=file.size
-        for(const k of keys)if(k!==e.id)total+=(await read(db,'videos',k)).size
-        if(total>80e6)return toast('Limite de 80 MB de vídeos próprios para manter o backup portátil.')
-        e.video=true
-      }
+      const tip=val('tip').trim(),blob=file&&await videoBlob(file,e.id)
+      e.tip=tip
+      if(blob)e.video=true
       if(!old)s.custom.push(e)
-      await saveState(file?[[e.id,file]]:[]);go('Exercícios')
+      await saveState(blob?[[e.id,blob]]:[]);go('Exercícios')
     },'primary')))
 }
 function preferences(){
@@ -513,7 +578,7 @@ function settings(){
   ${option('upload','Importar',received(),chooseFile)}
   ${option('database','Backup completo',s.backup?'Última exportação em '+date(s.backup):'Inclui vídeos próprios e rascunho.',()=>exportFile('backup'))}</div>
   ${hint('Limpar os dados do navegador pode apagar todos os registros. Guarde o backup em um local privado. Os arquivos exportados não são criptografados.')}
-  <details><summary>Créditos e versão</summary><p>Ritmo 1.6 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), DVIDS, CDC e animações do Ritmo. Créditos dos novos vídeos junto às demonstrações. Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
+  <details><summary>Créditos e versão</summary><p>Ritmo 1.7 · <a href="https://github.com/namnq/workout-free-videos">Workout Free Videos</a> (CC0), DVIDS, CDC e animações do Ritmo. Créditos dos novos vídeos junto às demonstrações. Manrope (OFL), Lucide (ISC), QR Code Generator (MIT) e jsQR (Apache 2.0). As demonstrações são referências visuais.</p></details></div>`
 }
 
 function exportsMenu(){

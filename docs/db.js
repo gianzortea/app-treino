@@ -36,7 +36,7 @@ export async function save(db,state,blobs=[],reset=false,sync){
       else if(sync)s.put(sync,'sync')
       const v=tx.objectStore('videos')
       if(reset)v.clear()
-      for(const [id,blob] of blobs) v.put(blob,id)
+      for(const [id,blob] of blobs) blob===null?v.delete(id):v.put(blob,id)
     }
   })
   state.revision=copy.revision

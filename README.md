@@ -14,6 +14,12 @@ Se uma versão antiga pedir atualização ao sincronizar ou ler o QR, abra [Atua
 
 No Windows, com Node.js 24, abra **Iniciar.cmd**. O navegador abre em [localhost](http://localhost:8787). Mantenha a janela de comando aberta para usar OpenRouter. Em outros sistemas use `node server.mjs`. A versão publicada e localhost guardam dados separados, mesmo no mesmo PC.
 
+### Vídeos do Instagram em exercícios próprios
+
+Desde a versão 1.7, toque no exercício sem vídeo em **Hoje** ou **Exercícios** e escolha **Importar do Instagram**. Se a ficha tiver uma referência, use **Abrir no Instagram**. Quando o Instagram oferecer **Compartilhar → Baixar**, salve o vídeo e volte ao Ritmo. Toque em **Selecionar vídeo**, confira a prévia e escolha **Salvar offline**. Importe somente arquivos que você tem permissão de usar. O Ritmo não baixa vídeos diretamente de links.
+
+O arquivo vale para todas as ocorrências do exercício neste aparelho. Para transferir só um vídeo, use **Salvar uma cópia** e selecione o arquivo no outro aparelho. Isso dispensa restaurar o backup ou desconectar a sincronização. O botão **Remover vídeo** libera espaço local sem alterar fichas, links ou registros.
+
 ## Treinos
 
 Hoje mostra a próxima ficha e permite retomar uma sessão. Concluir marca o exercício. Em Detalhes, confirme as séries e cargas que deseja registrar. Descanso usa o relógio do aparelho, sem prometer alarmes em segundo plano. A duração é uma estimativa. Terminar parcial avança a sequência e registra pendências. Ajustar para hoje retira exercícios da sessão sem alterar a ficha. Treinos avulsos não avançam a sequência.
